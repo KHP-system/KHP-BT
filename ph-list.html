@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#4b2aa6">
+<title>ขออนุญาตนำโทรศัพท์มาโรงเรียน</title>
+<link rel="icon" href="assets/img/logo.png">
+<link rel="stylesheet" href="assets/css/app.css">
+<link rel="stylesheet" href="assets/css/paper.css">
+</head>
+<body>
+<div class="page" id="app"><p class="loading"><span class="spin"></span></p></div>
+<script type="module">
+import { db, boHeader, requireTeacher, toast, errMsg, esc, isoDate, addDays, thTime, toDate, url, MONTHS, DEFAULT_SIGNERS, $, $$ } from "./assets/js/core.js";
+import { dDay, dShort, dRange, dLong, names } from "./assets/js/phone.js";
+import { printHTML, pdfFromHTML, wordReport, reportHTML, excelReport, loadScript, segmentThai, saveBlob, busy } from "./assets/js/docs.js";
+import { collection, getDocs, getDoc, doc, deleteDoc, query, where } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+await requireTeacher({ admin: true });
+const ss = await getDoc(doc(db, "settings", "signers")).catch(() => null);
+const P1 = { ...DEFAULT_SIGNERS.phone.p1, ...(ss?.data()?.phone?.p1 || {}) };
+const TODAY = isoDate();
+let D = TODAY, view = "text", M = TODAY.slice(0, 7), DAY = [], MON = [];
+const lastDays = (() => { const out = []; let d = TODAY; while (out.length < 5) { const w = new Date(d + "T00:00:00").getDay(); if (w > 0 && w < 6) out.push(d); d = addDays(d, -1); } return out; })();
+const app = document.getElementById("app");
+app.innerHTML = boHeader("phone", "สำหรับครูงานระบบ · โทรศัพท์") + `<main class="bo">
+  <div class="row"><h1 class="grow">📱 ขออนุญาตนำโทรศัพท์มาโรงเรียน</h1><a class="btn sm" href="ph-form.html">📝 กรอกแบบฟอร์ม</a></div>
+  <section class="card"><h2>📋 สรุปการนำโทรศัพท์มาโรงเรียน ประจำวัน</h2><span class="muted small">เลือกวัน แล้วคัดลอกข้อความหรือสร้างภาพสรุป นำไปวางในกลุ่มไลน์ด้วยตัวเอง</span>
+    <div class="row"><div class="chips grow" id="days"></div><input class="in" type="date" id="dp" style="width:auto" value="${D}"></div>
+    <div class="row"><div class="chips grow" id="views"></div><b id="cnt"></b></div><div id="dayOut"></div></section>
+  <section class="card"><div class="row"><h2 class="grow">คำขอทั้งเดือน</h2>
+    <select class="in" id="mo" style="width:auto">${MONTHS.map((m, i) => `<option value="${i + 1}">${m}</option>`).join("")}</select>
+    <select class="in" id="yr" style="width:auto">${[0, 1].map(k => { const y = +TODAY.slice(0, 4) - k; return `<option value="${y}">${y + 543}</option>`; }).join("")}</select></div>
+    <div class="row"><span class="muted small grow">สีเขียว = ครอบคลุมวันที่เลือกในสรุปประจำวัน</span><button class="btn sm" id="bp">🖨 พิมพ์สรุปเดือน</button><button class="btn sm" id="bf">PDF</button><button class="btn sm" id="bw">Word</button><button class="btn sm" id="bx">Excel</button></div>
+    <div class="tw" id="mon"></div></section></main>`;
+$("#mo").value = +M.slice(5); $("#yr").value = +M.slice(0, 4);
+async function loadDay() { const s = await getDocs(query(collection(db, "phone"), where("to", ">=", D))).catch(() => null); DAY = (s?.docs || []).map(d => ({ id: d.id, ...d.data() })).filter(r => r.from <= D).sort((a, b) => (toDate(a.createdAt) || 0) - (toDate(b.createdAt) || 0)); drawDay(); drawMon(); }
+async function loadMon() { const s = await getDocs(query(collection(db, "phone"), where("ym", "==", M))).catch(() => null); MON = (s?.docs || []).map(d => ({ id: d.id, ...d.data() })).sort((a, b) => a.date.localeCompare(b.date) || (toDate(a.createdAt) || 0) - (toDate(b.createdAt) || 0)); drawMon(); }
+const nStu = A => A.reduce((t, r) => t + (r.students || []).length, 0);
+function msg() {
+  return `📱 สรุปการนำโทรศัพท์มาโรงเรียน\nประจำ${dDay(D)}\nโรงเรียนคลองหาดพิทยาคม\nนักเรียน ${nStu(DAY)} คน · ${DAY.length} คำขอ\n` + (DAY.length ? DAY.map((r, i) => `\n${i + 1}) ${r.teacher}\n   ${r.purpose}\n   ใช้ได้ ${dRange(r.from, r.to)}\n${(r.students || []).map((s, k) => `   ${k + 1}. ${s.name}${s.cls ? ` (${s.cls})` : ""}`).join("\n")}`).join("\n") : "\nไม่มีคำขอในวันนี้");
+}
+const shortMsg = () => `สรุปโทรศัพท์ ${dShort(D)} · นักเรียน ${nStu(DAY)} คน · ${DAY.length} คำขอ`;
+/** ไม่ตัดกลางคำ: ห่อทีละคำ (คั่นด้วยช่องว่าง) */
+const nw = t => String(t).split(" ").map(w => `<span style="white-space:nowrap">${esc(w)}</span>`).join(" ");
+const imgHTML = () => `<div id="cap" style="width:760px;background:#fff;color:#1f1a2b;font-family:'TH Sarabun New',sans-serif;padding:24px 26px;border-radius:17px;border:1px solid #e6e0ef">
+  <div style="display:flex;gap:17px;align-items:center"><img src="${url("assets/img/logo.png")}" style="height:64px"><div style="flex:1"><div style="font-size:28px;font-weight:700;color:#3a1d8a">สรุปการขออนุญาตนำโทรศัพท์มาโรงเรียน</div><div style="font-size:21px">ประจำ${dDay(D)}</div><div style="font-size:17px;color:#6b6478">โรงเรียนคลองหาดพิทยาคม · งานระบบดูแลช่วยเหลือนักเรียน</div></div>
+  <div style="text-align:center;background:#f3eefb;border-radius:12px;padding:8px 17px"><div style="font-size:40px;font-weight:700;color:#4b2aa6;line-height:1">${nStu(DAY)}</div><div style="font-size:16px">นักเรียน</div></div></div>
+  <table style="width:100%;border-collapse:collapse;table-layout:fixed;margin-top:17px;font-size:19px"><thead><tr style="background:#4b2aa6;color:#fff">${[["#", 4], ["วันที่ขอ", 12], ["ผู้ขอ", 23], ["วัตถุประสงค์", 20], ["ช่วงวันที่ใช้", 14], ["นักเรียน", 27]].map(([h, w]) => `<th style="padding:6px 6px;text-align:left;font-weight:600;width:${w}%">${h}</th>`).join("")}</tr></thead>
+  <tbody>${DAY.map((r, i) => `<tr style="vertical-align:top;background:${i % 2 ? "#faf8fd" : "#fff"}"><td style="padding:6px;border-bottom:1px solid #eee">${i + 1}</td><td style="padding:6px;border-bottom:1px solid #eee">${nw(dShort(r.date))}</td><td style="padding:6px;border-bottom:1px solid #eee;word-break:keep-all">${nw(r.teacher)}</td><td style="padding:6px;border-bottom:1px solid #eee">${esc(r.purpose)}</td><td style="padding:6px;border-bottom:1px solid #eee">${nw(dRange(r.from, r.to))}</td><td style="padding:6px;border-bottom:1px solid #eee;word-break:keep-all">${names(r).map(nw).join("<br>")}</td></tr>`).join("") || '<tr><td colspan="6" style="padding:17px;text-align:center;color:#888">ไม่มีคำขอในวันนี้</td></tr>'}</tbody></table>
+  <div style="font-size:15px;color:#8a8494;margin-top:10px;text-align:right">สร้างจากระบบเมื่อ ${dLong(TODAY)} ${thTime(new Date())}</div></div>`;
+function drawDay() {
+  $("#days").innerHTML = lastDays.map(d => `<button class="chip" aria-pressed="${d === D}" data-d="${d}">${d === TODAY ? "วันนี้" : dShort(d).replace(/ \d{4}$/, "")}</button>`).join("");
+  $$("#days .chip").forEach(b => b.onclick = () => { D = b.dataset.d; $("#dp").value = D; loadDay(); });
+  $("#views").innerHTML = [["text", "ข้อความ"], ["image", "ภาพสรุป"]].map(([v, t]) => `<button class="chip solid" aria-pressed="${v === view}" data-v="${v}">${t}</button>`).join("");
+  $$("#views .chip").forEach(b => b.onclick = () => { view = b.dataset.v; drawDay(); });
+  $("#cnt").textContent = `นักเรียน ${nStu(DAY)} คน · ${DAY.length} คำขอ`;
+  if (view === "text") {
+    $("#dayOut").innerHTML = `<pre style="white-space:pre-wrap;background:#f7f5fa;border:1px solid #e8e2f0;border-radius:12px;padding:14px;font:inherit;margin:0;max-height:420px;overflow:auto">${esc(msg())}</pre>
+      <div class="row"><button class="btn pri" id="cp">คัดลอกข้อความ</button><span class="muted small">คัดลอกแล้วเปิดกลุ่มไลน์ แล้ววางข้อความเอง</span></div>`;
+    $("#cp").onclick = () => copy(msg(), $("#cp"), "คัดลอกข้อความ");
+  } else {
+    $("#dayOut").innerHTML = `<div class="tw" style="padding:4px 0">${imgHTML()}</div>
+      <div class="row"><button class="btn pri" id="dl">⬇ ดาวน์โหลดภาพ (PNG)</button><button class="btn" id="sh">📲 แชร์ภาพ (มือถือ)</button><button class="btn" id="cs">คัดลอกข้อความสั้น</button></div>
+      <span class="muted small">มือถือ: “แชร์ภาพ” แล้วเลือกแอปที่จะส่ง · คอม: ดาวน์โหลดแล้วลากไปวางในกลุ่ม · ข้อความสั้นใช้แนบใต้ภาพ ช่วยให้ค้นหาในแชตได้</span>`;
+    $("#dl").onclick = async () => { const b = await png(); b && saveBlob(b, `สรุปโทรศัพท์-${D}.png`); };
+    $("#sh").onclick = async () => { const b = await png(); if (!b) return; const f = new File([b], `สรุปโทรศัพท์-${D}.png`, { type: "image/png" });
+      if (navigator.canShare?.({ files: [f] })) { try { await navigator.share({ files: [f], text: shortMsg() }); } catch {} } else { saveBlob(b, f.name); toast("เครื่องนี้แชร์ภาพไม่ได้ ดาวน์โหลดให้แทนแล้ว"); } };
+    $("#cs").onclick = () => copy(shortMsg(), $("#cs"), "คัดลอกข้อความสั้น");
+  }
+}
+async function copy(t, btn, lab) { try { await navigator.clipboard.writeText(t); } catch { const a = document.createElement("textarea"); a.value = t; document.body.appendChild(a); a.select(); document.execCommand("copy"); a.remove(); } btn.textContent = "✓ คัดลอกแล้ว"; setTimeout(() => btn.textContent = lab, 1800); }
+async function png() {
+  busy(true, "กำลังสร้างภาพ..."); let host;
+  try { await loadScript("html2canvas"); host = document.createElement("div"); host.style.cssText = "position:fixed;left:-10000px;top:0"; host.innerHTML = imgHTML(); document.body.appendChild(host);
+    const el = host.firstElementChild; segmentThai(el); try { await document.fonts.ready; } catch {}
+    const c = await window.html2canvas(el, { scale: 2, backgroundColor: "#ffffff", useCORS: true }); return await new Promise(r => c.toBlob(r, "image/png"));
+  } catch (x) { console.error(x); toast("สร้างภาพไม่สำเร็จ", true); return null; } finally { host?.remove(); busy(false); }
+}
+function drawMon() {
+  $("#mon").innerHTML = `<table class="t"><thead><tr><th>วันที่ขอ</th><th>ครูผู้ขอ</th><th>วัตถุประสงค์</th><th>ช่วงวันที่ใช้</th><th>นักเรียน</th><th></th></tr></thead><tbody>
+    ${MON.map(r => `<tr style="${r.from <= D && r.to >= D ? "background:var(--ok-bg)" : ""}"><td style="white-space:nowrap">${dShort(r.date)}</td><td>${esc(r.teacher)}</td><td>${esc(r.purpose)}</td><td style="white-space:nowrap">${dRange(r.from, r.to)}</td><td><b>${(r.students || []).length} คน</b><br><span class="small">${names(r).map(esc).join("<br>")}</span></td><td><button class="btn sm del" data-id="${r.id}" aria-label="ลบคำขอ">🗑</button></td></tr>`).join("") || '<tr><td colspan="6" class="muted">ไม่มีคำขอในเดือนนี้</td></tr>'}</tbody></table>`;
+  $$(".del").forEach(b => b.onclick = async () => { if (!confirm("ลบคำขอนี้?")) return; try { await deleteDoc(doc(db, "phone", b.dataset.id)); toast("ลบแล้ว"); loadMon(); loadDay(); } catch (x) { toast(errMsg(x), true); } });
+}
+const monLabel = () => `${MONTHS[+M.slice(5) - 1]} ${+M.slice(0, 4) + 543}`;
+function docData() {
+  return { fn: `สรุปโทรศัพท์-${monLabel()}`, titles: ["สรุปการขออนุญาตนำโทรศัพท์มาโรงเรียน", `ประจำเดือน${monLabel()}`, "โรงเรียนคลองหาดพิทยาคม"],
+    header: ["ที่", "วันที่ขอ", "ครูผู้ขอ", "วัตถุประสงค์", "ช่วงวันที่ใช้", "รายชื่อนักเรียน"], widths: [4, 11, 19, 27, 13, 26], landscape: true,
+    rows: MON.map((r, i) => [i + 1, dShort(r.date), r.teacher, r.purpose, dRange(r.from, r.to), names(r).join("\n")]),
+    after: [`เดือน${monLabel()} มีคำขออนุญาตนำโทรศัพท์มาโรงเรียน ${MON.length} คำขอ นักเรียนรวม ${nStu(MON)} คน`], signers: [{ name: P1.name, pos: P1.pos }] };
+}
+$("#bp").onclick = () => printHTML(reportHTML(docData()), "land");
+$("#bf").onclick = () => { const d = docData(); pdfFromHTML(reportHTML(d), d.fn + ".pdf", "land"); };
+$("#bw").onclick = () => { const d = docData(); wordReport({ ...d, filename: d.fn + ".docx" }); };
+$("#bx").onclick = () => { const d = docData(); excelReport({ title: d.titles[0], lines: d.titles.slice(1), header: d.header, rows: d.rows, widths: [6, 14, 26, 30, 20, 40], filename: d.fn + ".xlsx", sheet: "โทรศัพท์", landscape: true }); };
+$("#dp").onchange = e => { if (e.target.value) { D = e.target.value; loadDay(); } };
+$("#mo").onchange = $("#yr").onchange = () => { M = `${$("#yr").value}-${String($("#mo").value).padStart(2, "0")}`; loadMon(); };
+loadDay(); loadMon();
+</script>
+</body>
+</html>

@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#4b2aa6">
+<title>ตั้งค่า › ผู้ลงนาม</title>
+<link rel="icon" href="assets/img/logo.png">
+<link rel="stylesheet" href="assets/css/app.css">
+</head>
+<body>
+<div class="page" id="app"><p class="loading"><span class="spin"></span></p></div>
+<script type="module">
+import { db, boHeader, settingsTop, requireTeacher, toast, errMsg, esc, DEFAULT_SIGNERS, $, $$ } from "./assets/js/core.js";
+import { doc, getDoc, setDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+await requireTeacher({ admin: true });
+const snap = await getDoc(doc(db, "settings", "signers")).catch(() => null);
+const S = structuredClone(DEFAULT_SIGNERS);
+if (snap?.exists()) { const d = snap.data(); for (const k in S) Object.assign(S[k], d[k] || {}); }
+const row = (sys, key, role) => `<div class="g3 sgn" data-k="${sys}.${key}" style="grid-template-columns:220px minmax(0,1fr) minmax(0,1.3fr);align-items:center">
+  <span style="font-weight:700">${role}</span><input class="in nm" value="${esc(S[sys][key].name)}" placeholder="[ชื่อ-นามสกุล]" aria-label="ชื่อ${role}"><input class="in ps" value="${esc(S[sys][key].pos)}" placeholder="ตำแหน่ง" aria-label="ตำแหน่ง${role}"></div>`;
+const card = (title, icon, body, note = "") => `<section class="card"><b style="font-size:20px;color:var(--p)">${icon} ${title}</b>${body}${note ? `<span class="muted small">${note}</span>` : ""}</section>`;
+const app = document.getElementById("app");
+app.innerHTML = boHeader("settings", "สำหรับครูงานระบบ · ตั้งค่า") + `<main class="bo">${settingsTop("signers")}
+  <div class="note warn">ชื่อที่บันทึกตรงนี้เป็น <b>ค่าเริ่มต้น</b> ของเอกสารแต่ละเรื่อง ใช้ค้างไว้จนกว่าจะมาแก้ · เปลี่ยนแล้วมีผลกับเอกสารที่ออกใหม่ ฉบับที่ออกไปแล้วยังเป็นชื่อเดิม</div>
+  ${card("ใบรับรองความประพฤติ", "📜", `${row("cert", "main", "ผู้ลงนาม (ผอ.)")}${row("cert", "deputy", "ผู้ลงนามแทน (เมื่อ ผอ. ไม่อยู่)")}
+    <div class="row"><span style="font-weight:700">ใช้ลงนามตอนนี้:</span>
+      <label class="chk" style="align-items:center"><input type="radio" name="use" value="main"${S.cert.use !== "deputy" ? " checked" : ""}>ผู้ลงนาม (ผอ.)</label>
+      <label class="chk" style="align-items:center"><input type="radio" name="use" value="deputy"${S.cert.use === "deputy" ? " checked" : ""}>ผู้ลงนามแทน</label></div>
+    ${row("cert", "staff", "ผู้รับผิดชอบ (ลงนามใบคะแนนพฤติกรรม)")}`, "ตอน ผอ. ไม่อยู่ เลือก “ผู้ลงนามแทน” · พอ ผอ. กลับมาก็เลือกกลับคืน")}
+  ${card("บันทึกพฤติกรรม (บันทึกข้อความการส่งต่อภายใน)", "📝", `${row("behavior", "systemHead", "หัวหน้างานระบบ")}${row("behavior", "adminHead", "หัวหน้ากลุ่มบริหารทั่วไป")}${row("behavior", "adminDeputy", "รอง ผอ.กลุ่มบริหารทั่วไป (ข้อเสนอแนะ)")}${row("behavior", "director", "ผู้อำนวยการ (ข้อเสนอแนะ)")}`, "ครูที่ปรึกษา = ดึงจากรายชื่อครูที่ปรึกษาของห้อง · ครูงานระบบ = ครูกรอกเอง (จำไว้ในเครื่อง)")}
+  ${card("โฮมรูม", "🏠", row("homeroom", "h1", "ครูผู้ดูแลงานโฮมรูม (ลงนามใบสรุปการส่ง)"), "ใบบันทึกโฮมรูมรายห้อง ลงนามโดยครูที่ปรึกษาของห้องนั้นอัตโนมัติ")}
+  ${card("ตรวจทรงผม", "✂️", row("haircut", "t1", "ผู้รายงานผล"))}
+  ${card("ขออนุญาตนำโทรศัพท์มาโรงเรียน", "📱", row("phone", "p1", "ผู้รายงานสรุป"))}
+  <div class="row" style="justify-content:flex-end"><button class="btn pri big" id="sv" style="width:auto;padding:0 28px">บันทึกเป็นค่าเริ่มต้น</button></div>
+</main>`;
+$("#sv").onclick = async () => {
+  $$(".sgn").forEach(el => { const [s, k] = el.dataset.k.split("."); S[s][k] = { name: el.querySelector(".nm").value.trim(), pos: el.querySelector(".ps").value.trim() }; });
+  S.cert.use = $("input[name=use]:checked").value;
+  try { await setDoc(doc(db, "settings", "signers"), { ...S, updatedAt: serverTimestamp() }); toast("บันทึกผู้ลงนามแล้ว"); } catch (x) { toast(errMsg(x), true); }
+};
+</script>
+</body>
+</html>

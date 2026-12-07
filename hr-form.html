@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#4b2aa6">
+<title>บันทึกโฮมรูม</title>
+<link rel="icon" href="assets/img/logo.png">
+<link rel="stylesheet" href="assets/css/app.css">
+</head>
+<body>
+<div class="page" id="app"><p class="loading"><span class="spin"></span></p></div>
+<script type="module">
+import { db, mHeader, requireTeacher, toast, errMsg, esc, acad, isoDate, thDate, yearConfig, advisorsOf, roomsOfTeacher, mondayOf, addDays, $, $$ } from "./assets/js/core.js";
+import { hrId, hrSettings, termRange, weeksIn, PER_WEEK } from "./assets/js/homeroom.js";
+import { doc, getDoc, runTransaction } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+const me = await requireTeacher();
+const [cfg, S] = await Promise.all([yearConfig(), hrSettings()]);
+const ADV = await advisorsOf(cfg.current);
+const mine = roomsOfTeacher(ADV, me.name);
+const mem = JSON.parse(localStorage.getItem("khp_hr") || "{}");
+let [lv, rm] = (mem.room || mine[0] || "1-1").split("-").map(Number);
+let by = mem.by || "", manual = false, editing = null, cur = null;
+const app = document.getElementById("app");
+app.innerHTML = mHeader("บันทึกโฮมรูม", "ครูที่ปรึกษา · โรงเรียนคลองหาดพิทยาคม", { back: "teacher.html" }) + `
+<form class="wrap" id="f" novalidate style="max-width:720px">
+  <div id="sent"></div>
+  <section class="card"><h2>ห้องที่เป็นครูที่ปรึกษา</h2>
+    ${mine.length ? `<div class="chips">${mine.map(k => `<button type="button" class="chip solid mr" data-k="${k}">ม.${k.replace("-", "/")}</button>`).join("")}<span class="muted small" style="align-self:center">ห้องของฉัน</span></div>` : ""}
+    <span class="muted small">ระดับชั้น</span><div class="chips" id="lvs"></div>
+    <span class="muted small">ห้อง</span><div class="chips" id="rms"></div>
+    <div class="note info" id="wk"></div></section>
+  <section class="card"><h2 id="byH"></h2><div id="byBox"></div></section>
+  <section class="card"><h2>บันทึกโฮมรูม</h2><span class="muted small" id="termTxt"></span>
+    <label class="f">วันที่<input class="in" id="fDate" type="date" value="${isoDate()}" max="${isoDate()}"><small>ย้อนหลังได้ ถ้าลืมส่งวันที่ทำกิจกรรม</small></label>
+    <label class="f">เรื่อง / กิจกรรม<textarea class="in" id="fTopic" rows="3" placeholder="เช่น ทรงผมและการแต่งกาย"></textarea></label>
+    <label class="f">ผลที่ได้<textarea class="in" id="fResult" rows="4" placeholder="เช่น นักเรียนรับทราบและปรับปรุงในบางส่วน"></textarea></label></section>
+  <label class="chk"><input type="checkbox" id="fRem" ${mem.room ? "checked" : ""}><span>จำห้องและชื่อไว้ในเครื่องนี้<br><span class="muted small">ครั้งหน้าเปิดมาพิมพ์แค่เรื่องกับผลที่ได้</span></span></label>
+  <div class="row"><button class="btn pri big grow" id="go" type="submit">บันทึกโฮมรูม</button><button class="btn big" id="cxEdit" type="button" hidden style="width:auto;padding:0 20px">ยกเลิกแก้ไข</button></div>
+  <section class="card"><h2>ที่ห้องนี้ส่งไปแล้ว (ภาคเรียนนี้)</h2><div id="hist"></div></section>
+</form>`;
+const key = () => `${lv}-${rm}`;
+function drawRoom() {
+  $("#lvs").innerHTML = [1, 2, 3, 4, 5, 6].map(l => `<button type="button" class="chip" aria-pressed="${l === lv}" data-l="${l}">ม.${l}</button>`).join("");
+  if (rm > (cfg.rooms[lv] || 1)) rm = 1;
+  $("#rms").innerHTML = Array.from({ length: cfg.rooms[lv] || 0 }, (_, i) => `<button type="button" class="chip" aria-pressed="${i + 1 === rm}" data-r="${i + 1}">${lv}/${i + 1}</button>`).join("");
+  $$("#lvs .chip").forEach(b => b.onclick = () => { lv = +b.dataset.l; rm = 1; changed(); });
+  $$("#rms .chip").forEach(b => b.onclick = () => { rm = +b.dataset.r; changed(); });
+  $$(".mr").forEach(b => b.setAttribute("aria-pressed", b.dataset.k === key()));
+  const advs = ADV[key()] || [];
+  if (!manual && by && !advs.includes(by) && by !== me.name) by = "";
+  if (!by) by = advs.find(a => roomsOfTeacher({ x: [a] }, me.name).length) || (advs.length === 1 ? advs[0] : "");
+  $("#byH").textContent = `ผู้บันทึก (ครูที่ปรึกษา ม.${lv}/${rm})`;
+  $("#byBox").innerHTML = (advs.length ? `<span class="muted small">แตะชื่อตัวเอง</span><div class="chips">${advs.map(a => `<button type="button" class="chip solid ad" aria-pressed="${!manual && a === by}" data-a="${esc(a)}">${!manual && a === by ? "✓ " : ""}${esc(a)}</button>`).join("")}</div>`
+    : `<div class="note warn">ห้องนี้ยังไม่มีชื่อครูที่ปรึกษาในระบบ พิมพ์ชื่อด้านล่าง แล้วแจ้งครูงานระบบให้เพิ่มที่ ⚙ ตั้งค่า › ครูที่ปรึกษา</div>`)
+    + `<button type="button" class="btn sm" id="man" style="align-self:flex-start">${manual || !advs.length ? "✓ " : ""}ครูท่านอื่น / สอนแทน (พิมพ์ชื่อ)</button>`
+    + (manual || !advs.length ? `<label class="f">ชื่อผู้บันทึก<input class="in" id="fBy" value="${esc(manual ? by || me.name : by || me.name)}" placeholder="คำนำหน้า ชื่อ นามสกุล"></label>` : "");
+  $$(".ad").forEach(b => b.onclick = () => { manual = false; by = b.dataset.a; drawRoom(); });
+  $("#man").onclick = () => { manual = !manual; by = manual ? me.name : ""; drawRoom(); };
+  $("#fBy")?.addEventListener("input", e => by = e.target.value);
+}
+async function loadHist() {
+  const a = acad($("#fDate").value || isoDate());
+  $("#termTxt").textContent = `ภาคเรียนที่ ${a.term}/${a.year}`;
+  const s = await getDoc(doc(db, "homeroom", hrId(a.year, a.term, lv, rm))).catch(() => null);
+  cur = { y: a.year, t: a.term, entries: s?.exists() ? s.data().entries || [] : [] };
+  const E = [...cur.entries].sort((x, y) => y.date.localeCompare(x.date) || y.at - x.at);
+  const mon = mondayOf(isoDate()), fri = addDays(mon, 4);
+  const n = cur.entries.filter(e => e.date >= mon && e.date <= fri).length;
+  $("#wk").innerHTML = `<b>ม.${lv}/${rm}</b> · สัปดาห์นี้ส่งแล้ว ${n} ครั้ง (เกณฑ์ ${PER_WEEK[S.perWeek]})${n >= S.perWeek ? " ✅" : ""}`;
+  $("#hist").innerHTML = E.length ? E.map(e => `<div class="card" style="padding:10px 12px;gap:4px;box-shadow:none;border:1px solid #ece6f4">
+      <div class="row" style="flex-wrap:nowrap"><div class="grow" style="min-width:0"><b style="white-space:nowrap">${thDate(e.date + "T00:00:00", { day: true })}</b><div class="muted small">${esc(e.by)}</div></div>${e.uid === me.uid || me.role === "admin" ? `<button type="button" class="btn sm ed" data-id="${e.id}">แก้ไข</button>` : ""}</div>
+      <span><b>เรื่อง:</b> ${esc(e.topic)}</span><span class="muted"><b>ผล:</b> ${esc(e.result)}</span></div>`).join("") : '<p class="muted">ยังไม่มีบันทึกในภาคเรียนนี้</p>';
+  $$(".ed").forEach(b => b.onclick = () => {
+    const e = cur.entries.find(x => x.id === b.dataset.id); editing = e.id;
+    $("#fDate").value = e.date; $("#fTopic").value = e.topic; $("#fResult").value = e.result;
+    const advs = ADV[key()] || []; manual = !advs.includes(e.by); by = e.by; drawRoom();
+    $("#go").textContent = "บันทึกการแก้ไข"; $("#cxEdit").hidden = false; window.scrollTo({ top: $("#fDate").offsetTop - 120, behavior: "smooth" });
+  });
+}
+function resetEdit() { editing = null; $("#go").textContent = "บันทึกโฮมรูม"; $("#cxEdit").hidden = true; $("#fTopic").value = ""; $("#fResult").value = ""; $("#fDate").value = isoDate(); }
+function changed() { resetEdit(); $("#sent").innerHTML = ""; drawRoom(); loadHist(); }
+$("#cxEdit").onclick = resetEdit;
+$("#fDate").onchange = loadHist;
+$$(".mr").forEach(b => b.onclick = () => { [lv, rm] = b.dataset.k.split("-").map(Number); changed(); });
+$("#f").onsubmit = async e => {
+  e.preventDefault();
+  const date = $("#fDate").value, topic = $("#fTopic").value.trim(), result = $("#fResult").value.trim();
+  const who = (manual || !(ADV[key()] || []).length ? ($("#fBy")?.value || "") : by).replace(/\s+/g, " ").trim();
+  if (!date || date > isoDate()) return toast("เลือกวันที่ (ไม่เกินวันนี้)", true);
+  if (!who) return toast("เลือกหรือพิมพ์ชื่อผู้บันทึก", true);
+  if (!topic || !result) return toast("กรอกเรื่อง/กิจกรรม และผลที่ได้", true);
+  const a = acad(date), R = termRange(S, a.year, a.term);
+  if (date < R.start || date > R.end) { if (!confirm(`วันที่นี้อยู่นอกช่วงภาคเรียนที่ ${a.term}/${a.year} (${R.start} ถึง ${R.end}) ยืนยันบันทึก?`)) return; }
+  $("#go").disabled = true;
+  try {
+    const ref = doc(db, "homeroom", hrId(a.year, a.term, lv, rm));
+    await runTransaction(db, async tx => {
+      const s = await tx.get(ref); let E = s.exists() ? [...(s.data().entries || [])] : [];
+      if (editing) E = E.filter(x => x.id !== editing);
+      const old = editing ? cur.entries.find(x => x.id === editing) : null;
+      E.push({ id: old?.id || Date.now().toString(36) + Math.random().toString(36).slice(2, 6), date, topic, result, by: who, uid: old?.uid || me.uid, at: Date.now() });
+      tx.set(ref, { year: a.year, term: a.term, level: lv, room: rm, entries: E, updatedAt: Date.now() });
+    });
+    if ($("#fRem").checked) localStorage.setItem("khp_hr", JSON.stringify({ room: key(), by: who })); else localStorage.removeItem("khp_hr");
+    const wasEdit = !!editing; resetEdit(); await loadHist();
+    $("#sent").innerHTML = `<div class="note ok"><b>${wasEdit ? "แก้ไข" : "บันทึก"}โฮมรูม ม.${lv}/${rm} แล้ว</b><br>${$("#wk").textContent.split("·")[1] || ""}</div>`;
+    window.scrollTo({ top: 0, behavior: "smooth" }); toast("บันทึกแล้ว");
+  } catch (x) { toast(errMsg(x), true); } finally { $("#go").disabled = false; }
+};
+drawRoom(); loadHist();
+</script>
+</body>
+</html>

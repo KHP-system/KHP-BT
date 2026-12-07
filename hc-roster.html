@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#4b2aa6">
+<title>รายชื่อนักเรียนในห้อง</title>
+<link rel="icon" href="assets/img/logo.png">
+<link rel="stylesheet" href="assets/css/app.css">
+</head>
+<body>
+<div class="page" id="app"><p class="loading"><span class="spin"></span></p></div>
+<script type="module">
+import { db, mHeader, requireTeacher, toast, errMsg, esc, isoDate, thDate, qs, fullName, yearConfig, advisorsOf, roomsOfTeacher, PREFIXES, $, $$ } from "./assets/js/core.js";
+import { doc, getDoc, getDocs, collection, writeBatch, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+const me = await requireTeacher();
+const cfg = await yearConfig(); const ADV = await advisorsOf(cfg.current);
+const key = qs("room") || roomsOfTeacher(ADV, me.name)[0]; if (!key) { location.replace("hc-check.html"); throw 0; } const [L, RM] = key.split("-").map(Number);
+let STU = [], adding = false, asking = null, pre = "ด.ช.";
+const app = document.getElementById("app");
+async function load() { const s = await getDoc(doc(db, "rosters", key)).catch(() => null); STU = (s?.exists() ? s.data().students || [] : []).slice().sort((a, b) => (+a.no || 999) - (+b.no || 999)); draw(); }
+function draw() {
+  app.innerHTML = mHeader(`รายชื่อนักเรียน ม.${L}/${RM}`, `ปีการศึกษา ${cfg.current} · ${STU.length} คน`, { back: `hc-check.html?room=${key}` }) + `<div class="wrap" style="max-width:720px">
+    <div class="note info">กรุณาตรวจรายชื่อให้ตรงกับนักเรียนที่เรียนอยู่จริงในห้อง ถ้ามีนักเรียนย้ายเข้าหรือย้ายออก แก้ที่หน้านี้</div>
+    ${adding ? `<section class="card"><h2>เพิ่มนักเรียนใหม่ (ย้ายเข้า)</h2>
+      <label class="f">เลขประจำตัวนักเรียน<input class="in" id="aSid" inputmode="numeric" placeholder="เช่น 11402"></label>
+      <div class="chips">${PREFIXES.map(p => `<button type="button" class="chip pf" aria-pressed="${p === pre}" data-p="${p}">${p}</button>`).join("")}</div>
+      <div class="g2"><label class="f">ชื่อ<input class="in" id="aFirst"></label><label class="f">นามสกุล<input class="in" id="aLast"></label></div>
+      <div class="g2"><label class="f">เลขที่<input class="in" id="aNo" inputmode="numeric" value="${Math.max(0, ...STU.map(x => +x.no || 0)) + 1}"></label><label class="f">วันที่เข้าเรียน<input class="in" type="date" id="aDate" value="${isoDate()}"></label></div>
+      <span class="muted small">ถ้าเลขประจำตัวนี้อยู่ห้องอื่นในระบบ (เช่น ย้ายห้อง) ระบบจะย้ายมาห้องนี้ ประวัติผูกกับเลขประจำตัว ไม่หาย</span>
+      <label class="chk"><input type="checkbox" id="aOk"><span>ยืนยันว่าดำเนินการเอกสารรับย้ายเข้ากับงานทะเบียนวัดผลเรียบร้อยแล้ว (ไม่ต้องอัปโหลดเอกสาร)</span></label>
+      <div class="row"><button class="btn" id="aCx">ยกเลิก</button><button class="btn pri grow" id="aGo" disabled>เพิ่มเข้าห้อง ม.${L}/${RM}</button></div></section>`
+      : `<button class="btn pri" id="add">+ เพิ่มนักเรียนใหม่</button>`}
+    <section class="card" style="padding:4px 0;gap:0">${STU.map(s => `<div style="padding:10px 14px;border-bottom:1px solid #f0ecf5;display:flex;flex-direction:column;gap:8px">
+      <div class="row" style="flex-wrap:nowrap"><span class="muted" style="width:26px;text-align:right">${esc(s.no || "")}</span><span class="grow" style="min-width:0">${esc(fullName(s))}<br><span class="muted small">${esc(s.sid)}</span></span><button class="btn sm rm" data-s="${esc(s.sid)}">ย้ายออก</button></div>
+      ${asking === s.sid ? `<div class="note warn" style="display:flex;flex-direction:column;gap:8px"><b>นำ ${esc(fullName(s))} ออกจากห้องนี้?</b>
+        <select class="in" id="rWhy"><option>ย้ายสถานศึกษา</option><option>ลาออก</option><option>ย้ายไปห้องอื่นในโรงเรียน</option><option>อื่น ๆ</option></select>
+        <label class="chk"><input type="checkbox" id="rOk"><span>ยืนยันว่าดำเนินการเอกสารย้ายออกกับงานทะเบียนวัดผลเรียบร้อยแล้ว (ไม่ต้องอัปโหลดเอกสาร)</span></label>
+        <div class="row"><button class="btn" id="rCx">ยกเลิก</button><button class="btn grow" id="rGo" disabled style="background:var(--bad);color:#fff;border-color:var(--bad)">ย้ายออก</button></div>
+        <span class="small">ประวัติการตรวจเดือนก่อน ๆ ยังเก็บไว้ ไม่หายจากรายงาน</span></div>` : ""}</div>`).join("") || '<p class="muted" style="padding:12px 14px">ยังไม่มีรายชื่อ</p>'}</section></div>`;
+  $("#add")?.addEventListener("click", () => { adding = true; draw(); });
+  $("#aCx")?.addEventListener("click", () => { adding = false; draw(); });
+  $$(".pf").forEach(b => b.onclick = () => { pre = b.dataset.p; $$(".pf").forEach(x => x.setAttribute("aria-pressed", x === b)); });
+  $("#aOk")?.addEventListener("change", e => $("#aGo").disabled = !e.target.checked);
+  $("#aGo")?.addEventListener("click", addStu);
+  $$(".rm").forEach(b => b.onclick = () => { asking = asking === b.dataset.s ? null : b.dataset.s; draw(); });
+  $("#rCx")?.addEventListener("click", () => { asking = null; draw(); });
+  $("#rOk")?.addEventListener("change", e => $("#rGo").disabled = !e.target.checked);
+  $("#rGo")?.addEventListener("click", removeStu);
+}
+const logText = t => ({ at: serverTimestamp(), by: me.name, room: `ม.${L}/${RM}`, text: t });
+async function addStu() {
+  const s = { sid: $("#aSid").value.trim(), prefix: pre, first: $("#aFirst").value.trim(), last: $("#aLast").value.trim(), no: $("#aNo").value.trim() };
+  if (!/^\d{3,10}$/.test(s.sid) || !s.first || !s.last) return toast("กรอกเลขประจำตัว ชื่อ และนามสกุล", true);
+  if (STU.some(x => x.sid === s.sid)) return toast("เลขประจำตัวนี้อยู่ในห้องนี้แล้ว", true);
+  $("#aGo").disabled = true;
+  try {
+    const all = await getDocs(collection(db, "rosters")); const b = writeBatch(db); let moved = "";
+    all.docs.forEach(d => { if (d.id === key) return; const st = d.data().students || []; if (st.some(x => x.sid === s.sid)) { moved = `ม.${d.data().level}/${d.data().room}`; b.update(d.ref, { students: st.filter(x => x.sid !== s.sid), updatedAt: serverTimestamp() }); } });
+    const ns = [...STU, s]; b.set(doc(db, "rosters", key), { level: L, room: RM, students: ns, updatedAt: serverTimestamp() });
+    b.set(doc(collection(db, "rosterLog")), logText(`${moved ? `ย้ายจาก ${moved}` : "ย้ายเข้า"}: ${fullName(s)} (${s.sid}) · เข้าเรียน ${thDate($("#aDate").value + "T00:00:00")} · ยืนยันเอกสารกับงานทะเบียนแล้ว`));
+    await b.commit(); adding = false; STU = ns; draw(); toast(moved ? `ย้าย ${fullName(s)} จาก ${moved} มาห้องนี้แล้ว` : `เพิ่ม ${fullName(s)} แล้ว`);
+  } catch (x) { toast(errMsg(x), true); $("#aGo").disabled = false; }
+}
+async function removeStu() {
+  const s = STU.find(x => x.sid === asking), why = $("#rWhy").value; $("#rGo").disabled = true;
+  try {
+    const ns = STU.filter(x => x.sid !== s.sid), b = writeBatch(db);
+    b.set(doc(db, "rosters", key), { level: L, room: RM, students: ns, updatedAt: serverTimestamp() });
+    b.set(doc(collection(db, "rosterLog")), logText(`ย้ายออก (${why}): ${fullName(s)} (${s.sid}) · ยืนยันเอกสารกับงานทะเบียนแล้ว`));
+    await b.commit(); asking = null; STU = ns; draw(); toast(`นำ ${fullName(s)} ออกจากห้องแล้ว`);
+  } catch (x) { toast(errMsg(x), true); }
+}
+load();
+</script>
+</body>
+</html>

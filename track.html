@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#4b2aa6">
+<title>ติดตามคำร้องขอใบรับรอง</title>
+<link rel="icon" href="assets/img/logo.png">
+<link rel="stylesheet" href="assets/css/app.css">
+</head>
+<body>
+<div class="page" id="app"></div>
+<script type="module">
+import { db, mHeader, thDate, esc, qs, STATUS, STATUS_HINT, errMsg, $ } from "./assets/js/core.js";
+import { collection, query, where, getDocs } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+document.getElementById("app").innerHTML = mHeader("ติดตามคำร้องขอใบรับรอง", "โรงเรียนคลองหาดพิทยาคม", { back: "student.html" }) + `
+<div class="wrap">
+  <form id="f" class="card" style="gap:6px">
+    <label class="f" for="q" style="color:var(--p)">พิมพ์ชื่อของตัวเอง</label>
+    <div class="row" style="flex-wrap:nowrap">
+      <input class="in" id="q" name="q" placeholder="เช่น กิตติ ศรีสุข" autocomplete="off" style="flex:1">
+      <button class="btn pri" style="flex:none">ค้นหา</button>
+    </div>
+    <span class="muted small">พิมพ์ชื่อจริงให้ครบ (ใส่นามสกุลด้วยก็ได้) ไม่ต้องใส่ ด.ช. / ด.ญ. / นาย / นางสาว</span>
+  </form>
+  <div id="out"><p class="muted" style="text-align:center">พิมพ์ชื่อเพื่อดูสถานะคำร้องของตัวเอง</p></div>
+  <a class="btn big" href="request.html">+ ยื่นคำร้องใหม่</a>
+</div>`;
+
+const STEPS = ["wait", "sign", "ready", "got"];
+function card(r) {
+  const at = thDate(r.createdAt);
+  let body;
+  if (r.status === "fix") {
+    body = `<div class="note bad" style="display:flex;flex-direction:column;gap:2px"><b>ครูส่งคำร้องกลับให้แก้ไข</b><span>${esc(r.reason || "-")}</span></div>
+      <a class="btn pri" href="request.html">แก้ไขแล้วส่งคำร้องใหม่</a>`;
+  } else {
+    const cur = STEPS.indexOf(r.status);
+    body = `<ol style="list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px">${STEPS.map((s, i) => {
+      const done = i < cur || r.status === "got", now = i === cur && r.status !== "got";
+      const mark = done ? '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>' : (i + 1);
+      const bg = done ? "#167a4a" : now ? "#4b2aa6" : "#eeecf1", fg = done || now ? "#fff" : "#8a8494";
+      return `<li style="display:flex;align-items:center;gap:10px"><span style="width:26px;height:26px;border-radius:50%;background:${bg};color:${fg};display:inline-flex;align-items:center;justify-content:center;font-size:14px;font-weight:700;flex:none">${mark}</span><span style="${now ? "font-weight:700;color:#4b2aa6" : done ? "" : "color:#8a8494"}">${STATUS[s]}</span></li>`;
+    }).join("")}</ol>
+    <p style="margin:0;background:#f5f3f8;border-radius:10px;padding:10px 12px;font-size:15.5px">${STATUS_HINT[r.status]}${r.certNo && (r.status === "ready" || r.status === "got") ? " · ใบรับรองเลขที่ " + esc(r.certNo) : ""}</p>`;
+  }
+  return `<article class="card" style="gap:10px"><div style="display:flex;flex-direction:column;line-height:1.35"><b style="font-size:19px">${esc(r.name)}</b>
+    <span class="muted">${esc(r.cls)} · ขอเพื่อ${esc(r.purpose)} · ยื่น ${at}</span></div>
+    <span class="st ${r.status}" style="align-self:flex-start">${STATUS[r.status]}</span>${body}</article>`;
+}
+
+async function search(raw) {
+  const out = $("#out");
+  const words = raw.replace(/^(ด\.ช\.|ด\.ญ\.|เด็กชาย|เด็กหญิง|นางสาว|นาย)\s*/, "").trim().split(/\s+/).filter(Boolean);
+  if (!words.length) { out.innerHTML = '<p class="muted" style="text-align:center">พิมพ์ชื่อเพื่อดูสถานะคำร้องของตัวเอง</p>'; return; }
+  out.innerHTML = '<p class="loading"><span class="spin"></span> กำลังค้นหา…</p>';
+  try {
+    const snap = await getDocs(query(collection(db, "track"), where("first", "==", words[0])));
+    let rows = snap.docs.map(d => d.data());
+    if (words[1]) rows = rows.filter(r => (r.last || "").startsWith(words[1]));
+    rows.sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
+    out.innerHTML = rows.length ? `<div style="display:flex;flex-direction:column;gap:12px">${rows.map(card).join("")}</div>`
+      : '<p class="card" style="text-align:center;color:#5c5568">ไม่พบคำร้องของชื่อนี้<br>ตรวจการสะกดชื่อจริง หรือสอบถามที่ห้องงานระบบดูแลช่วยเหลือนักเรียน</p>';
+  } catch (e) { out.innerHTML = `<p class="note bad">${esc(errMsg(e))}</p>`; }
+}
+$("#f").onsubmit = e => { e.preventDefault(); search($("#q").value); };
+if (qs("q")) { $("#q").value = qs("q"); search(qs("q")); }
+</script>
+</body>
+</html>

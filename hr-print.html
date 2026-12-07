@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#4b2aa6">
+<title>พิมพ์รายงานโฮมรูม</title>
+<link rel="icon" href="assets/img/logo.png">
+<link rel="stylesheet" href="assets/css/app.css">
+<link rel="stylesheet" href="assets/css/paper.css">
+</head>
+<body>
+<div class="page" id="app"><p class="loading"><span class="spin"></span></p></div>
+<script type="module">
+import { db, boHeader, requireTeacher, toast, esc, acad, isoDate, thDate, thNum, yearConfig, advisorsOf, mondayOf, addDays, DEFAULT_SIGNERS, MONTHS, $, $$ } from "./assets/js/core.js";
+import { hrSettings, termRange, weeksIn, weekLabel, PER_WEEK, beOfMonth } from "./assets/js/homeroom.js";
+import { printHTML, pdfFromHTML, fitPaper, wordReport, reportHTML, excelReport } from "./assets/js/docs.js";
+import { collection, getDocs, getDoc, doc, query, where } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+await requireTeacher({ admin: true });
+const [cfg, S, ss] = await Promise.all([yearConfig(), hrSettings(), getDoc(doc(db, "settings", "signers")).catch(() => null)]);
+const H1 = { ...DEFAULT_SIGNERS.homeroom.h1, ...(ss?.data()?.homeroom?.h1 || {}) };
+const now = acad(), TODAY = isoDate(), THIS_MON = mondayOf(TODAY);
+const st = { type: "sum", scope: "low", lv: 1, rm: 1, period: "term", Y: cfg.current, T: cfg.current === now.year ? now.term : 1, M: new Date().getMonth() + 1, wk: THIS_MON, day: TODAY, sign: true };
+let DOCS = {}, ADV = {}, loadedY = null;
+const app = document.getElementById("app");
+app.innerHTML = boHeader("homeroom", "สำหรับครูงานระบบ · โฮมรูม") + `<main class="bo">
+  <a class="btn sm" href="hr-progress.html" style="align-self:flex-start">← กลับหน้าติดตามโฮมรูม</a><h1>พิมพ์รายงานโฮมรูม</h1>
+  <div class="side" style="display:flex;gap:16px;align-items:flex-start"><div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:12px" id="opt"></div>
+  <aside class="card" style="width:360px;flex:none;position:sticky;top:12px" id="out"></aside></div>
+  <section class="card"><h2>ตัวอย่าง</h2><div class="doc-stage" id="stage"><div class="doc-scale" id="pv"></div></div></section></main>`;
+const SCOPES = [["all", "ทุกชั้น"], ["low", "ม.ต้น"], ["high", "ม.ปลาย"], ...[1, 2, 3, 4, 5, 6].map(l => [String(l), "ม." + l])];
+const LVN = { all: "ทุกระดับชั้น", low: "ระดับชั้นมัธยมศึกษาตอนต้น", high: "ระดับชั้นมัธยมศึกษาตอนปลาย" };
+const levelsOf = s => s === "all" ? [1, 2, 3, 4, 5, 6] : s === "low" ? [1, 2, 3] : s === "high" ? [4, 5, 6] : [+s];
+const ch = (arr, cur, attr) => `<div class="chips">${arr.map(([v, l]) => `<button type="button" class="chip" aria-pressed="${String(v) === String(cur)}" data-${attr}="${v}">${l}</button>`).join("")}</div>`;
+const yearMonths = Y => [5, 6, 7, 8, 9, 10, 11, 12, 1, 2, 3].map(m => [m, `${MONTHS[m - 1]} ${beOfMonth(Y, m)}`]);
+function range() {
+  const { Y, T, period } = st;
+  if (period === "year") return { a: termRange(S, Y, 1).start, b: termRange(S, Y, 2).end, txt: `ปีการศึกษา ${Y}` };
+  if (period === "term") { const r = termRange(S, Y, T); return { a: r.start, b: r.end, txt: `ภาคเรียนที่ ${T} ปีการศึกษา ${Y}` }; }
+  if (period === "month") { const g = beOfMonth(Y, st.M) - 543, a = `${g}-${String(st.M).padStart(2, "0")}-01`, b = addDays(`${st.M === 12 ? g + 1 : g}-${String(st.M % 12 + 1).padStart(2, "0")}-01`, -1); return { a, b, txt: `เดือน${MONTHS[st.M - 1]} ${beOfMonth(Y, st.M)} ปีการศึกษา ${Y}` }; }
+  if (period === "week") return { a: st.wk, b: addDays(st.wk, 4), txt: `ระหว่างวันที่ ${thDate(st.wk + "T00:00:00", { short: false })} – ${thDate(addDays(st.wk, 4) + "T00:00:00", { short: false })}` };
+  return { a: st.day, b: st.day, txt: `วันที่ ${thDate(st.day + "T00:00:00", { short: false })}` };
+}
+const allWeeks = () => [1, 2].flatMap(t => { const r = termRange(S, st.Y, t); return weeksIn(r.start, r.end).map(w => ({ ...w, t })); });
+const entries = k => [...(DOCS[`1-${k}`]?.entries || []), ...(DOCS[`2-${k}`]?.entries || [])];
+function build() {
+  const R = range(), TH = thNum;
+  if (st.type === "sum") {
+    const W = allWeeks().filter(w => w.mon >= mondayOf(R.a) && w.mon <= R.b && w.mon < THIS_MON);
+    const rows = [], pcts = []; let no = 0, full = 0;
+    levelsOf(st.scope).forEach(l => { for (let r = 1; r <= (cfg.rooms[l] || 0); r++) {
+      const k = `${l}-${r}`, E = entries(k), s = W.filter(w => E.filter(e => e.date >= w.mon && e.date <= w.fri).length >= S.perWeek).length, p = W.length ? Math.round(s / W.length * 100) : 0;
+      pcts.push(p); if (W.length && s === W.length) full++;
+      rows.push([TH(++no), TH(`${l}/${r}`), (ADV[k] || []).join("\n") || "-", TH(W.length), TH(s), TH(W.length - s), TH(p)]);
+    } });
+    const avg = pcts.length ? Math.round(pcts.reduce((a, b) => a + b, 0) / pcts.length) : 0;
+    const scopeTxt = /^\d$/.test(st.scope) ? `ชั้นมัธยมศึกษาปีที่ ${st.scope}` : LVN[st.scope];
+    return { title: "รายงานสรุปการส่งบันทึกกิจกรรมโฮมรูม", fn: `สรุปโฮมรูม-${SCOPES.find(x => x[0] === st.scope)[1]}-${R.txt}`,
+      titles: ["รายงานสรุปการส่งบันทึกกิจกรรมโฮมรูม", TH(`${scopeTxt} ${R.txt}`), "โรงเรียนคลองหาดพิทยาคม", TH(`ข้อมูล ณ วันที่ ${thDate(new Date(), { short: false })} (${W.length} สัปดาห์ · เกณฑ์ ${PER_WEEK[S.perWeek]})`)],
+      header: ["ที่", "ห้อง", "ครูที่ปรึกษา", "ต้องส่ง\n(สัปดาห์)", "ส่งแล้ว", "ไม่ได้ส่ง", "ร้อยละ"], widths: [6, 8, 38, 14, 11, 12, 10], rows,
+      after: [TH(`${scopeTxt} จำนวน ${rows.length} ห้อง ส่งบันทึกกิจกรรมโฮมรูมครบตามเกณฑ์เฉลี่ยร้อยละ ${avg} ห้องที่ส่งครบทุกสัปดาห์ ${full} ห้อง`)],
+      signers: st.sign ? [{ name: H1.name, pos: H1.pos, date: true }] : [], scopeLabel: scopeTxt, n: rows.length,
+      rowStyle: r => +String(r[6]).replace(/[๐-๙]/g, d => "๐๑๒๓๔๕๖๗๘๙".indexOf(d)) < 50 ? "background:#f5f5f5" : "" };
+  }
+  const k = `${st.lv}-${st.rm}`, E = entries(k).filter(e => e.date >= R.a && e.date <= R.b).sort((a, b) => a.date.localeCompare(b.date));
+  const adv = ADV[k] || [];
+  return { title: "บันทึกกิจกรรมโฮมรูม", fn: `บันทึกโฮมรูม-ม.${st.lv}-${st.rm}-${R.txt}`,
+    titles: [TH(`บันทึกกิจกรรมโฮมรูม ชั้นมัธยมศึกษาปีที่ ${st.lv}/${st.rm}`), TH(R.txt), "โรงเรียนคลองหาดพิทยาคม", `ครูที่ปรึกษา ${adv.join(" และ ") || "-"}`],
+    header: ["ที่", "วันที่", "เรื่อง / กิจกรรม", "ผลที่ได้", "ผู้บันทึก"], widths: [5, 15, 25, 30, 25], size: 28,
+    rows: E.map((e, i) => [TH(i + 1), TH(thDate(e.date + "T00:00:00")), e.topic, e.result, e.by]),
+    after: [TH(`รวมบันทึกกิจกรรมโฮมรูม ${E.length} ครั้ง`)], signers: st.sign ? (adv.length ? adv : [""]).map(n => ({ name: n, pos: "ครูที่ปรึกษา" })) : [], scopeLabel: `ม.${st.lv}/${st.rm}`, n: E.length };
+}
+async function ensure() {
+  if (loadedY === st.Y) return;
+  const [s, a] = await Promise.all([getDocs(query(collection(db, "homeroom"), where("year", "==", st.Y))).catch(() => null), advisorsOf(st.Y)]);
+  DOCS = {}; s?.docs.forEach(d => { const x = d.data(); DOCS[`${x.term}-${x.level}-${x.room}`] = x; }); ADV = a; loadedY = st.Y;
+}
+async function draw() {
+  await ensure();
+  const isSum = st.type === "sum";
+  const P = isSum ? [["month", "รายเดือน"], ["term", "รายภาคเรียน"], ["year", "ทั้งปีการศึกษา"]] : [["day", "รายวัน"], ["week", "รายสัปดาห์"], ["month", "รายเดือน"], ["term", "รายภาคเรียน"], ["year", "ทั้งปีการศึกษา"]];
+  if (!P.some(p => p[0] === st.period)) st.period = "term";
+  const W = allWeeks().filter(w => w.mon <= THIS_MON);
+  $("#opt").innerHTML = `<section class="card"><h2>1. เลือกรายงาน</h2><div class="g2">${[["sum", "สรุปการส่ง (หลายห้อง)", "ลงนามโดยครูผู้ดูแลงานโฮมรูม"], ["log", "บันทึกโฮมรูมรายห้อง", "ลงนามโดยครูที่ปรึกษาของห้อง"]].map(([v, l, d]) => `<button type="button" class="btn ty" aria-pressed="${st.type === v}" data-v="${v}" style="height:auto;padding:12px;flex-direction:column;align-items:flex-start;${st.type === v ? "border:2px solid var(--p);background:#f6f2fc" : ""}"><b>${l}</b><span class="muted small">${d}</span></button>`).join("")}</div></section>
+    <section class="card"><h2>2. ห้องที่จะพิมพ์</h2>${isSum ? ch(SCOPES, st.scope, "sc") : `<span class="muted small">ชั้น</span>${ch([1, 2, 3, 4, 5, 6].map(l => [l, "ม." + l]), st.lv, "lv")}<span class="muted small">ห้อง</span>${ch(Array.from({ length: cfg.rooms[st.lv] || 0 }, (_, i) => [i + 1, `${st.lv}/${i + 1}`]), st.rm, "rm")}`}</section>
+    <section class="card"><h2>3. ช่วงเวลา</h2>${ch(P, st.period, "pd")}<div class="g2">
+      <label class="f">ปีการศึกษา<select class="in" id="yr">${[cfg.current, cfg.current - 1, cfg.current - 2].map(y => `<option ${y === st.Y ? "selected" : ""}>${y}</option>`).join("")}</select></label>
+      ${st.period === "term" ? `<label class="f">ภาคเรียน<select class="in" id="tm"><option value="1" ${st.T === 1 ? "selected" : ""}>ภาคเรียนที่ 1</option><option value="2" ${st.T === 2 ? "selected" : ""}>ภาคเรียนที่ 2</option></select></label>` : ""}
+      ${st.period === "month" ? `<label class="f">เดือน<select class="in" id="mo">${yearMonths(st.Y).map(([m, l]) => `<option value="${m}" ${m === st.M ? "selected" : ""}>${l}</option>`).join("")}</select></label>` : ""}
+      ${st.period === "week" ? `<label class="f">สัปดาห์<select class="in" id="wk">${(W.length ? W : allWeeks()).map(w => `<option value="${w.mon}" ${w.mon === st.wk ? "selected" : ""}>ภาค ${w.t} สัปดาห์ที่ ${w.i} (${weekLabel(w)})</option>`).join("")}</select></label>` : ""}
+      ${st.period === "day" ? `<label class="f">วันที่<input class="in" type="date" id="dy" value="${st.day}"></label>` : ""}</div></section>`;
+  const D = build();
+  $("#out").innerHTML = `<h2>สิ่งที่จะพิมพ์</h2><b>${esc(D.title)}</b><span>${esc(D.scopeLabel)}</span><span class="muted">${esc(range().txt)}</span><span class="muted small">${isSum ? `${D.n} ห้อง` : `${D.n} รายการ`}</span>
+    <label class="chk"><input type="checkbox" id="sg" ${st.sign ? "checked" : ""}><span>มีช่องลงนามท้ายรายงาน</span></label>
+    ${st.sign ? `<div class="note info small"><b>ผู้ลงนาม</b><br>${isSum ? `${esc(H1.name || "(ยังไม่ได้ตั้งชื่อ)")}<br>${esc(H1.pos)}<br><a href="settings-signers.html">เปลี่ยนที่ ⚙ ตั้งค่า › ผู้ลงนาม</a>` : esc((ADV[`${st.lv}-${st.rm}`] || []).join(", ") || "ครูที่ปรึกษา (ยังไม่มีชื่อในระบบ)")}</div>` : ""}
+    <div class="g2"><button class="btn pri" id="bp">พิมพ์</button><button class="btn" id="bf">PDF</button><button class="btn" id="bw">Word</button><button class="btn" id="bx">Excel</button></div>`;
+  const html = reportHTML(D);
+  $("#pv").innerHTML = `<div class="paper" style="padding:12mm;min-height:297mm">${html}</div>`;
+  const stg = $("#stage"); fitPaper(stg); document.fonts?.ready.then(() => fitPaper(stg));
+  $$(".ty").forEach(b => b.onclick = () => { st.type = b.dataset.v; draw(); });
+  $$("[data-sc]").forEach(b => b.onclick = () => { st.scope = b.dataset.sc; draw(); });
+  $$("[data-lv]").forEach(b => b.onclick = () => { st.lv = +b.dataset.lv; st.rm = 1; draw(); });
+  $$("[data-rm]").forEach(b => b.onclick = () => { st.rm = +b.dataset.rm; draw(); });
+  $$("[data-pd]").forEach(b => b.onclick = () => { st.period = b.dataset.pd; draw(); });
+  $("#yr").onchange = e => { st.Y = +e.target.value; draw(); };
+  $("#tm")?.addEventListener("change", e => { st.T = +e.target.value; draw(); });
+  $("#mo")?.addEventListener("change", e => { st.M = +e.target.value; draw(); });
+  $("#wk")?.addEventListener("change", e => { st.wk = e.target.value; draw(); });
+  $("#dy")?.addEventListener("change", e => { st.day = e.target.value; draw(); });
+  $("#sg").onchange = e => { st.sign = e.target.checked; draw(); };
+  $("#bp").onclick = () => printHTML(html, "sum");
+  $("#bf").onclick = () => pdfFromHTML(html, D.fn + ".pdf", "sum");
+  $("#bw").onclick = () => wordReport({ ...D, filename: D.fn + ".docx" });
+  $("#bx").onclick = () => excelReport({ title: D.titles[0], lines: D.titles.slice(1), header: D.header.map(h => h.replace("\n", " ")), rows: D.rows.map(r => r.map(c => String(c).replace(/\n/g, ", "))), widths: D.widths.map(w => Math.max(6, w * 0.9)), filename: D.fn + ".xlsx", sheet: "โฮมรูม" });
+}
+addEventListener("resize", () => fitPaper($("#stage")));
+draw();
+</script>
+</body>
+</html>

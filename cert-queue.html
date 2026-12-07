@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#4b2aa6">
+<title>คำร้องขอใบรับรองความประพฤติ</title>
+<link rel="icon" href="assets/img/logo.png">
+<link rel="stylesheet" href="assets/css/app.css">
+</head>
+<body>
+<div class="page" id="app"><p class="loading"><span class="spin"></span></p></div>
+<script type="module">
+import { db, boHeader, requireTeacher, toast, errMsg, esc, thDate, STATUS, PREFIX_FULL, icon, isoDate, $, $$ } from "./assets/js/core.js";
+import { collection, getDocs, query, orderBy, limit, doc, writeBatch, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+await requireTeacher({ admin: true });
+const app = document.getElementById("app");
+app.innerHTML = boHeader("cert") + `<main class="bo">
+  <div class="row"><h1 class="grow" style="min-width:240px">คำร้องขอใบรับรองความประพฤติ</h1>
+    <a class="btn" href="cert-stats.html">${icon("chart", 18)} ดูสถิติ</a>
+    <label class="row" style="gap:8px;background:#fff;border:1px solid #d6cfe2;border-radius:10px;padding:0 12px;height:44px;min-width:260px;flex-wrap:nowrap">${icon("search", 18, "#6a6377")}<input id="q" aria-label="ค้นหา" placeholder="ค้นหาชื่อ / เลขประจำตัว / เลขคำร้อง" style="border:0;outline:0;font-size:16px;flex:1;background:transparent"></label></div>
+  <div class="chips" id="tabs"></div>
+  <div class="tw"><table class="t" style="min-width:1040px"><thead><tr><th>เลขคำร้อง</th><th>ยื่นเมื่อ</th><th>ชื่อ-สกุล</th><th>ชั้น</th><th>ขอเพื่อ</th><th>ต้องใช้ภายใน</th><th style="width:250px">สถานะ (กดเปลี่ยนได้)</th><th></th></tr></thead><tbody id="tb"><tr><td colspan="8" class="loading"><span class="spin"></span></td></tr></tbody></table></div>
+  <span class="muted small">เปลี่ยนสถานะแล้วนักเรียนเห็นทันทีในหน้า “ติดตามคำร้อง” · กด “บันทึกและออกใบรับรอง” ในหน้าตรวจข้อมูล → สถานะเปลี่ยนเป็น “รอ ผอ. ลงนาม” ให้เอง · “ต้องใช้ภายใน” ที่ใกล้ถึงกำหนดขึ้นสีส้ม</span>
+</main>`;
+let L = [], tab = "open";
+const TABS = [["open", "งานค้าง", r => r.status !== "got"], ["wait", "รอตรวจ", r => r.status === "wait"], ["sign", "รอ ผอ. ลงนาม", r => r.status === "sign"], ["ready", "พร้อมรับเอกสาร", r => r.status === "ready"], ["fix", "ส่งกลับแก้ไข", r => r.status === "fix"], ["got", "รับเอกสารแล้ว", r => r.status === "got"], ["all", "ทั้งหมด", () => true]];
+const nm = r => `${r.prefix}${r.first} ${r.last}`;
+function draw() {
+  $("#tabs").innerHTML = TABS.map(([k, l, f]) => `<button class="chip solid" aria-pressed="${k === tab}" data-k="${k}">${l} <span class="n">${L.filter(f).length}</span></button>`).join("");
+  $$("#tabs .chip").forEach(b => b.onclick = () => { tab = b.dataset.k; draw(); });
+  const q = $("#q").value.trim(), f = TABS.find(t => t[0] === tab)[2];
+  const soon = isoDate(new Date(Date.now() + 3 * 864e5));
+  const rows = L.filter(f).filter(r => !q || nm(r).includes(q) || String(r.sid).includes(q) || r.no.includes(q));
+  $("#tb").innerHTML = rows.map(r => {
+    const urgent = r.need && r.need <= soon && r.status !== "got";
+    const primary = r.status === "wait" || r.status === "fix";
+    return `<tr data-id="${r.id}"><td style="font-family:monospace;white-space:nowrap">${esc(r.no)}</td><td style="white-space:nowrap">${thDate(r.createdAt)}</td>
+      <td><b>${esc(nm(r))}</b>${r.certNo ? `<br><span class="muted small">ใบรับรองเลขที่ ${esc(r.certNo)}</span>` : ""}</td><td style="white-space:nowrap">ม.${r.level}/${r.room}</td><td>${esc(r.purpose)}</td>
+      <td style="white-space:nowrap;${urgent ? "color:#b45309;font-weight:700" : ""}">${r.need ? thDate(r.need) : "–"}</td>
+      <td><select class="stsel ${r.status}" aria-label="สถานะคำร้อง ${esc(r.no)}">${Object.entries(STATUS).map(([k, l]) => `<option value="${k}"${k === r.status ? " selected" : ""}>${l}</option>`).join("")}</select>
+        ${r.status === "fix" ? `<input class="in rs" style="margin-top:6px;height:38px;font-size:15px;border-color:#f2c8c3" placeholder="เหตุผลที่ส่งกลับ (นักเรียนเห็น)" value="${esc(r.reason || "")}">` : ""}</td>
+      <td><a class="btn sm ${primary ? "pri" : ""}" href="cert-detail.html?id=${r.id}">${r.status === "wait" ? "ตรวจ + ออกใบรับรอง" : r.status === "fix" ? "ดูคำร้อง" : "ดู / พิมพ์ซ้ำ"}</a></td></tr>`;
+  }).join("") || `<tr><td colspan="8" class="muted">ไม่มีคำร้องในหมวดนี้</td></tr>`;
+  $$("#tb tr[data-id]").forEach(tr => {
+    const r = L.find(x => x.id === tr.dataset.id);
+    tr.querySelector(".stsel").onchange = e => setStatus(r, e.target.value, r.reason || "");
+    const rs = tr.querySelector(".rs"); if (rs) rs.onchange = () => setStatus(r, "fix", rs.value.trim());
+  });
+}
+async function setStatus(r, st, reason) {
+  try {
+    const b = writeBatch(db), at = serverTimestamp();
+    b.update(doc(db, "requests", r.id), { status: st, reason, updatedAt: at });
+    b.update(doc(db, "track", r.id), { status: st, reason, updatedAt: at });
+    await b.commit(); r.status = st; r.reason = reason;
+    toast(`${r.no}: ${STATUS[st]}`); draw();
+    if (st === "fix" && !reason) setTimeout(() => document.querySelector(`tr[data-id="${r.id}"] .rs`)?.focus(), 50);
+  } catch (x) { toast(errMsg(x), true); draw(); }
+}
+$("#q").oninput = draw;
+try {
+  const s = await getDocs(query(collection(db, "requests"), orderBy("createdAt", "desc"), limit(400)));
+  L = s.docs.map(d => ({ id: d.id, ...d.data() })); draw();
+} catch (x) { toast(errMsg(x), true); $("#tb").innerHTML = `<tr><td colspan="8">${esc(errMsg(x))}</td></tr>`; }
+</script>
+</body>
+</html>

@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#4b2aa6">
+<title>สรุปการตรวจทรงผม</title>
+<link rel="icon" href="assets/img/logo.png">
+<link rel="stylesheet" href="assets/css/app.css">
+<link rel="stylesheet" href="assets/css/paper.css">
+</head>
+<body>
+<div class="page" id="app"><p class="loading"><span class="spin"></span></p></div>
+<script type="module">
+import { db, boHeader, requireTeacher, esc, isoDate, thDate, yearConfig, advisorsOf, fullName, DEFAULT_SIGNERS, $, $$ } from "./assets/js/core.js";
+import { ymOf, round, roundState, ymLabel, ymShort, roundText, monthsOfYear } from "./assets/js/haircut.js";
+import { printHTML, pdfFromHTML, wordReport, reportHTML, excelReport } from "./assets/js/docs.js";
+import { collection, getDocs, getDoc, doc, query, where } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+await requireTeacher({ admin: true });
+const [cfg, rs, ss] = await Promise.all([yearConfig(), getDocs(collection(db, "rosters")).catch(() => null), getDoc(doc(db, "settings", "signers")).catch(() => null)]);
+const T1 = { ...DEFAULT_SIGNERS.haircut.t1, ...(ss?.data()?.haircut?.t1 || {}) };
+const ROS = {}; rs?.docs.forEach(d => ROS[d.id] = d.data().students || []);
+let Y = cfg.current, YM = ymOf(), lvF = "all", tab = "room", sel = null, H = {}, ADV = {};
+const app = document.getElementById("app");
+const levelsOf = () => lvF === "all" ? [1, 2, 3, 4, 5, 6] : lvF === "low" ? [1, 2, 3] : lvF === "high" ? [4, 5, 6] : [+lvF];
+const roomsOf = () => levelsOf().flatMap(l => Array.from({ length: cfg.rooms[l] || 0 }, (_, i) => `${l}-${i + 1}`));
+async function load() {
+  const [s, a] = await Promise.all([getDocs(query(collection(db, "haircut"), where("ym", "==", YM))).catch(() => null), advisorsOf(Y)]);
+  H = {}; s?.docs.forEach(d => { const x = d.data(); H[`${x.level}-${x.room}`] = x; }); ADV = a; draw();
+}
+function calc() {
+  const RS = roundState(YM), closed = RS === "closed";
+  const rows = roomsOf().map(k => { const d = H[k], F = Object.entries(d?.fails || {}).map(([sid, v]) => ({ sid, ...v })); const n = d ? d.n : (ROS[k] || []).length;
+    const fail = F.filter(f => f.st === "fail"), fixed = F.filter(f => f.st === "fixed");
+    return { k, d, n, fail, fixed, pass: d ? n - F.length : null, adv: (ADV[k] || []).join(", "), by: d?.checkedBy || "" }; });
+  return { RS, closed, failHead: closed ? "ไม่แก้ไข" : "ไม่ผ่าน", rows };
+}
+function draw() {
+  const C = calc(), R = C.rows, chk = R.filter(r => r.d), sum = f => chk.reduce((t, r) => t + f(r), 0);
+  const months = monthsOfYear(Y).filter(m => m <= ymOf());
+  if (!months.includes(YM)) YM = months.at(-1) || ymOf();
+  app.innerHTML = boHeader("haircut", "สำหรับครูงานระบบ · ตรวจทรงผม") + `<main class="bo">
+  <div class="row"><h1 class="grow">สรุปการตรวจทรงผม</h1><button class="btn sm" id="bp">พิมพ์รายงาน</button><button class="btn sm" id="bf">PDF</button><button class="btn sm" id="bw">Word</button><button class="btn sm" id="bx">Excel</button></div>
+  <div class="row"><label class="f" style="flex-direction:row;align-items:center;gap:6px">ปีการศึกษา<select class="in" id="yr" style="width:auto">${[cfg.current, cfg.current - 1].map(y => `<option ${y === Y ? "selected" : ""}>${y}</option>`).join("")}</select></label>
+    <label class="f" style="flex-direction:row;align-items:center;gap:6px">ระดับ<select class="in" id="lv" style="width:auto">${[["all", "ทุกชั้น"], ["low", "ม.ต้น"], ["high", "ม.ปลาย"], ...[1, 2, 3, 4, 5, 6].map(l => [l, "ม." + l])].map(([v, t]) => `<option value="${v}" ${String(v) === lvF ? "selected" : ""}>${t}</option>`).join("")}</select></label></div>
+  <div class="row"><span class="muted">รอบตรวจ</span><div class="chips grow">${months.map(m => `<button class="chip" aria-pressed="${m === YM}" data-m="${m}">${ymShort(m)}</button>`).join("")}</div></div>
+  <div class="note ${C.RS === "open" ? "warn" : "info"}">รอบเดือน${ymLabel(YM)} · ตรวจ ${roundText(YM)} · ${C.RS === "closed" ? "ปิดรอบแล้ว (คนที่ยังไม่ผ่าน = ไม่แก้ไข)" : C.RS === "open" ? "กำลังตรวจ · นักเรียนแก้ได้ถึงวันศุกร์" : "ยังไม่ถึงรอบตรวจ"}</div>
+  <div class="kpis" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr))">${[["ตรวจแล้ว", `${chk.length}/${R.length}`, "ห้อง"], ["นักเรียนที่ตรวจ", sum(r => r.n), "คน"], ["ผ่าน", sum(r => r.pass), "คน"], ["แก้ไขแล้ว", sum(r => r.fixed.length), "คน"], [C.failHead, sum(r => r.fail.length), "คน"]].map(([a, b, c]) => `<div class="kpi"><span>${a}</span><b>${b}</b><small>${c}</small></div>`).join("")}</div>
+  <div class="chips">${[["room", "รายห้อง"], ["fail", `รายชื่อ${C.failHead}`], ["fixed", "รายชื่อแก้ไขแล้ว"]].map(([v, t]) => `<button class="chip solid" aria-pressed="${v === tab}" data-t="${v}">${t}</button>`).join("")}</div>
+  ${tab === "room" ? `<div class="side" style="display:flex;gap:16px;align-items:flex-start"><section class="card" style="flex:1;min-width:0"><div class="tw"><table class="t"><thead><tr><th>ห้อง</th><th>ครูที่ปรึกษา (ผู้ตรวจ)</th><th class="c">นักเรียน</th><th class="c">ผ่าน</th><th class="c">แก้ไขแล้ว</th><th class="c">${C.failHead}</th><th>ตรวจแล้ว</th></tr></thead><tbody>
+    ${R.map(r => `<tr class="rw" data-k="${r.k}" style="cursor:pointer;${sel === r.k ? "background:#f6f2fc" : ""}"><td><b>ม.${r.k.replace("-", "/")}</b></td><td>${esc(r.adv || "–")}</td><td class="c">${r.n}</td><td class="c">${r.pass ?? "–"}</td><td class="c">${r.d ? r.fixed.length : "–"}</td><td class="c">${r.d ? (r.fail.length ? `<b style="color:var(--bad)">${r.fail.length}</b>` : 0) : "–"}</td><td>${r.d ? `<span class="st ready">✓ ${esc(r.by)}</span>` : '<span class="st fix">ยังไม่ตรวจ</span>'}</td></tr>`).join("")}</tbody></table></div></section>
+    <aside class="card" id="aside" style="width:320px;flex:none;position:sticky;top:12px">${aside(C)}</aside></div>`
+  : `<section class="card"><h2>${tab === "fail" ? `รายชื่อ${C.failHead}` : "รายชื่อแก้ไขแล้ว"} · ${ymLabel(YM)}</h2><div class="tw"><table class="t"><thead><tr><th>ห้อง</th><th>เลขที่</th><th>เลขประจำตัว</th><th>ชื่อ-สกุล</th><th>ครูที่ปรึกษา</th></tr></thead><tbody>
+    ${R.flatMap(r => (tab === "fail" ? r.fail : r.fixed).map(s => `<tr><td>ม.${r.k.replace("-", "/")}</td><td>${esc(s.no)}</td><td>${esc(s.sid)}</td><td>${esc(s.name)}</td><td>${esc(r.adv)}</td></tr>`)).join("") || '<tr><td colspan="5" class="muted">ไม่มี</td></tr>'}</tbody></table></div></section>`}
+  </main>`;
+  $$("[data-m]").forEach(b => b.onclick = () => { YM = b.dataset.m; sel = null; load(); });
+  $$("[data-t]").forEach(b => b.onclick = () => { tab = b.dataset.t; draw(); });
+  $$(".rw").forEach(t => t.onclick = () => { sel = t.dataset.k; draw(); });
+  $("#yr").onchange = e => { Y = +e.target.value; YM = monthsOfYear(Y).filter(m => m <= ymOf()).at(-1); load(); };
+  $("#lv").onchange = e => { lvF = e.target.value; draw(); };
+  const D = docData(C);
+  $("#bp").onclick = () => printHTML(reportHTML(D), "sum");
+  $("#bf").onclick = () => pdfFromHTML(reportHTML(D), D.fn + ".pdf", "sum");
+  $("#bw").onclick = () => wordReport({ ...D, filename: D.fn + ".docx" });
+  $("#bx").onclick = () => excelReport({ title: D.titles[0], lines: D.titles.slice(1), header: D.header.map(h => h.replace("\n", " ")), rows: [...D.rows, [], [D.extra.caption], D.extra.header, ...D.extra.rows], widths: [8, 10, 34, 12, 10, 12, 12, 16], filename: D.fn + ".xlsx", sheet: "ทรงผม" });
+}
+function aside(C) {
+  if (!sel) return '<p class="muted">กดแถวในตาราง เพื่อดูรายชื่อของห้อง</p>';
+  const r = C.rows.find(x => x.k === sel); if (!r) return "";
+  const li = a => a.length ? a.map(s => `<span>${esc(s.no)}. ${esc(s.name)}</span>`).join("") : '<span class="muted">ไม่มี</span>';
+  return `<b style="font-size:20px">ม.${sel.replace("-", "/")}</b><span class="muted small">${esc(r.adv || "ยังไม่มีครูที่ปรึกษา")}</span>${r.d ? `<b style="color:var(--bad)">${C.failHead} (${r.fail.length})</b>${li(r.fail)}<b style="color:var(--info)">แก้ไขแล้ว (${r.fixed.length})</b>${li(r.fixed)}` : '<span class="st fix" style="align-self:flex-start">ยังไม่ตรวจรอบนี้</span>'}`;
+}
+function docData(C) {
+  const R = C.rows, scope = lvF === "all" ? "" : lvF === "low" ? " ระดับชั้นมัธยมศึกษาตอนต้น" : lvF === "high" ? " ระดับชั้นมัธยมศึกษาตอนปลาย" : ` ชั้นมัธยมศึกษาปีที่ ${lvF}`;
+  const chk = R.filter(r => r.d), s = f => chk.reduce((t, r) => t + f(r), 0), tot = s(r => r.n);
+  return { fn: `สรุปตรวจทรงผม-${ymLabel(YM)}`,
+    titles: ["รายงานผลการตรวจทรงผมนักเรียน", `ประจำเดือน${ymLabel(YM)}${scope}`, "โรงเรียนคลองหาดพิทยาคม", `ตรวจระหว่างวันที่ ${thDate(round(YM).start + "T00:00:00", { short: false })} – ${thDate(round(YM).end + "T00:00:00", { short: false })}`],
+    header: ["ที่", "ห้อง", "ครูที่ปรึกษา", "นักเรียน", "ผ่าน", "แก้ไขแล้ว", C.failHead, "หมายเหตุ"], widths: [5, 7, 28, 11, 8, 11, 10, 14],
+    rows: R.map((r, i) => [i + 1, r.k.replace("-", "/"), r.adv || "-", r.n, r.d ? r.pass : "-", r.d ? r.fixed.length : "-", r.d ? r.fail.length : "-", r.d ? "" : "ยังไม่ตรวจ"]),
+    after: [`ตรวจแล้ว ${chk.length} จาก ${R.length} ห้อง นักเรียนที่ตรวจ ${tot} คน ผ่าน ${s(r => r.pass)} คน แก้ไขแล้ว ${s(r => r.fixed.length)} คน ${C.failHead} ${s(r => r.fail.length)} คน${tot ? ` (ทรงผมถูกระเบียบร้อยละ ${((s(r => r.pass) + s(r => r.fixed.length)) / tot * 100).toFixed(1)})` : ""}`],
+    extra: { caption: `รายชื่อนักเรียนที่${C.failHead}`, header: ["ที่", "ห้อง", "เลขที่", "เลขประจำตัว", "ชื่อ-สกุล"], widths: [6, 9, 8, 14, 63], rows: R.flatMap(r => r.fail.map(f => [r.k.replace("-", "/"), f.no, f.sid, f.name])).map((x, i) => [i + 1, ...x]) },
+    signers: [{ name: T1.name, pos: T1.pos, date: true }] };
+}
+load();
+</script>
+</body>
+</html>

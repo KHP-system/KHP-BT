@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#4b2aa6">
+<title>ตั้งค่า › เลื่อนชั้น</title>
+<link rel="icon" href="assets/img/logo.png">
+<link rel="stylesheet" href="assets/css/app.css">
+</head>
+<body>
+<div class="page" id="app"><p class="loading"><span class="spin"></span></p></div>
+<script type="module">
+import { db, boHeader, settingsTop, requireTeacher, toast, errMsg, esc, yearConfig, advisorsOf, ROOMS, thDate, $, $$ } from "./assets/js/core.js";
+import { collection, getDocs, getDoc, doc, setDoc, writeBatch, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+const me = await requireTeacher({ admin: true });
+let cfg = await yearConfig(true);
+const app = document.getElementById("app");
+let R = {}, ADV = {}, next = { ...cfg.rooms };
+async function load() {
+  const s = await getDocs(collection(db, "rosters")); R = {}; s.docs.forEach(d => R[d.id] = d.data());
+  ADV = await advisorsOf(cfg.current);
+  const c = await getDoc(doc(db, "config", "year")).catch(() => null); next = { ...cfg.rooms, ...(c?.data()?.nextRooms || {}) };
+  draw();
+}
+const cnt = l => Object.values(R).filter(r => r.level === l).reduce((t, r) => t + (r.students || []).length, 0);
+function draw() {
+  const Y = cfg.current, N = Y + 1;
+  const done = cfg.promotedTo === Y;   // เพิ่งเลื่อนเข้าปีนี้
+  const need1 = !cnt(1), need4 = !cnt(4);
+  app.innerHTML = boHeader("settings", "สำหรับครูงานระบบ · ตั้งค่า") + `<main class="bo">${settingsTop("promote")}
+  ${done && (need1 || need4) ? `<div class="note bad"><b>⚠️ เลื่อนชั้นเป็นปีการศึกษา ${Y} แล้ว · ยังไม่ได้อัปโหลดรายชื่อ ${[need1 ? "ม.1" : "", need4 ? "ม.4" : ""].filter(Boolean).join(" และ ")}</b><br>ระหว่างนี้ห้อง ${[need1 ? "ม.1" : "", need4 ? "ม.4" : ""].filter(Boolean).join(" / ")} จะยังไม่มีนักเรียน ครูที่ปรึกษาตรวจทรงผม/บันทึกโฮมรูมไม่ได้ — อัปโหลดที่ <a href="settings-students.html">⚙ ตั้งค่า › นักเรียน</a></div>` : ""}
+  ${done && !need1 && !need4 ? `<div class="note ok">✅ ขึ้นปีการศึกษา ${Y} เรียบร้อย · ขั้นต่อไป: จัดครูที่ปรึกษา ม.1 และ ม.4 ใหม่ (หลังจับฉลาก) ที่ <a href="settings-advisors.html">⚙ ตั้งค่า › ครู › ครูที่ปรึกษาแต่ละห้อง</a></div>` : ""}
+  <section class="card"><h2>1 · จำนวนห้องปีการศึกษา ${N}</h2>
+    <div class="g3">${[1, 2, 3, 4, 5, 6].map(l => `<div class="kpi" style="align-items:center"><span>ม.${l}</span><div class="row" style="gap:6px;flex-wrap:nowrap"><button class="btn sm" data-d="-1" data-l="${l}" aria-label="ลดห้อง ม.${l}">−</button><b style="min-width:40px;text-align:center">${next[l]}</b><button class="btn sm" data-d="1" data-l="${l}" aria-label="เพิ่มห้อง ม.${l}">+</button></div><small>ห้อง</small></div>`).join("")}</div>
+    <span class="muted small">ใช้ตอนกดเลื่อนชั้น · ปีเก่ายังคิดสถิติจากจำนวนห้องเดิม</span></section>
+  <section class="card"><h2>2 · ตรวจก่อนเลื่อนชั้น (ปีการศึกษา ${Y} → ${N})</h2>
+    <div class="tw"><table class="t"><thead><tr><th>ปี ${Y}</th><th>นักเรียน</th><th>ปี ${N}</th><th>ครูที่ปรึกษา</th></tr></thead><tbody>
+    ${[1, 2, 3, 4, 5, 6].map(l => `<tr><td><b>ม.${l}</b> (${cfg.rooms[l]} ห้อง)</td><td>${cnt(l)} คน</td>
+      <td>${l === 6 ? '<span class="st got">จบการศึกษา</span>' : l === 3 ? '<span class="st wait">→ ม.4 · รอจัดห้องตามไฟล์ ม.4</span>' : `<span class="st ready">→ ม.${l + 1} ห้องเลขเดิม</span>`}</td>
+      <td>${l === 3 || l === 6 ? "ไปอยู่ “ครูรอจัดห้อง” (จับฉลากลง ม.1 / ม.4)" : `เลื่อนตามห้องไป ม.${l + 1}`}</td></tr>`).join("")}
+    <tr><td><b>ม.1 ใหม่</b></td><td>–</td><td><span class="st fix">อัปโหลดรายชื่อใหม่ทั้งชั้น</span></td><td>เลือกจากครูรอจัดห้อง</td></tr>
+    <tr><td><b>ม.4 ใหม่</b></td><td>–</td><td><span class="st fix">อัปโหลดทั้งชั้น (เด็กเดิม + ใหม่)</span></td><td>เลือกจากครูรอจัดห้อง</td></tr></tbody></table></div>
+    <span class="muted small">ระบบสำรองรายชื่อปี ${Y} ไว้ก่อนเสมอ · บันทึกพฤติกรรม/โฮมรูม/ทรงผมของปีเก่ายังดูย้อนหลังได้ · กดได้ปีละครั้ง</span>
+    <div class="row"><button class="btn pri big" id="go" style="width:auto;padding:0 28px" ${done ? "disabled" : ""}>${done ? `เลื่อนชั้นเป็นปี ${Y} แล้ว` : `เลื่อนชั้นขึ้นปีการศึกษา ${N}`}</button></div></section>
+  <section class="card"><h2>3 · อัปโหลดรายชื่อ ม.1 ใหม่ และ ม.4</h2>
+    <span>ม.4 อัปโหลดทั้งชั้น (ทั้งนักเรียนเดิมจาก ม.3 และนักเรียนใหม่) ระบบจัดห้องตามไฟล์ · ประวัติพฤติกรรมผูกกับเลขประจำตัว ไม่หาย</span>
+    <div class="row"><a class="btn ${need1 ? "pri" : ""}" href="settings-students.html">อัปโหลดรายชื่อ ม.1 ${need1 ? "(ยังไม่มี)" : `(${cnt(1)} คน)`}</a><a class="btn ${need4 ? "pri" : ""}" href="settings-students.html">อัปโหลดรายชื่อ ม.4 ${need4 ? "(ยังไม่มี)" : `(${cnt(4)} คน)`}</a></div></section>
+  </main>`;
+  $$("[data-d]").forEach(b => b.onclick = async () => { const l = +b.dataset.l; next[l] = Math.max(1, Math.min(15, next[l] + +b.dataset.d)); await setDoc(doc(db, "config", "year"), { current: cfg.current, rooms: cfg.rooms, nextRooms: next }, { merge: true }).catch(x => toast(errMsg(x), true)); draw(); });
+  $("#go")?.addEventListener("click", promote);
+}
+async function promote() {
+  const Y = cfg.current, N = Y + 1;
+  const t = prompt(`เลื่อนชั้นทั้งโรงเรียนขึ้นปีการศึกษา ${N}\n\n• ม.1→2, 2→3, 4→5, 5→6 (ห้องเลขเดิม)\n• ม.3 และ ม.6 ออกจากรายชื่อ (ม.3 ไปอัปโหลดใหม่ใน ม.4)\n• ครูที่ปรึกษาเลื่อนตามห้อง · ที่ปรึกษา ม.3/ม.6 ไปอยู่ “ครูรอจัดห้อง”\n\nพิมพ์คำว่า เลื่อนชั้น เพื่อยืนยัน`);
+  if (t?.trim() !== "เลื่อนชั้น") return toast("ยกเลิก (ต้องพิมพ์คำว่า เลื่อนชั้น)", true);
+  try {
+    const b = writeBatch(db);
+    b.set(doc(db, "rosterArchive", String(Y)), { rooms: R, archivedAt: serverTimestamp(), by: me.name });
+    const NR = {};
+    for (const r of Object.values(R)) if ([1, 2, 4, 5].includes(r.level)) NR[`${r.level + 1}-${r.room}`] = { level: r.level + 1, room: r.room, students: r.students || [], updatedAt: serverTimestamp() };
+    for (const id of new Set([...Object.keys(R), ...Object.keys(NR)])) NR[id] ? b.set(doc(db, "rosters", id), NR[id]) : b.delete(doc(db, "rosters", id));
+    const NA = {}, pool = [];
+    for (const [k, v] of Object.entries(ADV)) { const [l, r] = k.split("-").map(Number); if ([1, 2, 4, 5].includes(l)) NA[`${l + 1}-${r}`] = v; else pool.push(...v); }
+    b.set(doc(db, "advisors", String(N)), { rooms: NA, pool: [...new Set(pool)], updatedAt: serverTimestamp(), updatedBy: me.name + " (เลื่อนชั้น)" });
+    b.set(doc(db, "config", "year"), { current: N, rooms: next, nextRooms: next, promotedTo: N, promotedAt: serverTimestamp() });
+    await b.commit();
+    toast(`เลื่อนชั้นเป็นปีการศึกษา ${N} แล้ว`); cfg = await yearConfig(true); load();
+  } catch (x) { console.error(x); toast("เลื่อนชั้นไม่สำเร็จ: " + errMsg(x), true); }
+}
+load();
+</script>
+</body>
+</html>

@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#4b2aa6">
+<title>เข้าสู่ระบบสำหรับครู</title>
+<link rel="icon" href="assets/img/logo.png">
+<link rel="stylesheet" href="assets/css/app.css">
+</head>
+<body>
+<div class="page" id="app"></div>
+<script type="module">
+import { cHeader, loginTeacher, authReady, transitionOnce, toast, errMsg, qs, url, $ } from "./assets/js/core.js";
+transitionOnce("teacher", { tone: "purple", ico: "teacher", title: "ครู", sub: "บันทึกพฤติกรรม · โฮมรูม · ตรวจทรงผม · โทรศัพท์", en: "TEACHER" });
+const next = qs("next") || "teacher.html";
+const safeNext = /^[a-z0-9-]+\.html(\?.*)?$/i.test(next) ? next : "teacher.html";
+authReady().then(u => { if (u) location.replace(url(safeNext)); });
+
+document.getElementById("app").innerHTML = cHeader("เข้าสู่ระบบสำหรับครู") + `
+<form class="wrap" id="f" style="gap:16px;padding-top:22px">
+  <label class="f">ชื่อผู้ใช้<input class="in" name="u" autocomplete="username" autocapitalize="none" spellcheck="false" required></label>
+  <label class="f">รหัสผ่าน
+    <span class="row" style="flex-wrap:nowrap;gap:8px"><input class="in" id="pw" name="p" type="password" autocomplete="current-password" required style="flex:1">
+    <button type="button" class="btn" id="eye" style="width:72px">ดู</button></span></label>
+  <label class="chk"><input type="checkbox" name="r" checked><span><b>จำการเข้าสู่ระบบในเครื่องนี้</b> <span class="muted">(ครั้งหน้าไม่ต้องใส่อีก)</span></span></label>
+  <button class="btn pri big" id="go">เข้าสู่ระบบ</button>
+  <button type="button" class="btn" id="fg" style="align-self:center;border:0;background:none;text-decoration:underline">ลืมรหัสผ่าน?</button>
+  <div class="note warn" id="fgt" hidden>แจ้งครูระบบดูแล เพื่อรับ <b>รหัสรีเซ็ต 6 หลัก</b> แล้วกด “ลงทะเบียน / ตั้งรหัสใหม่” ด้านล่าง เลือกชื่อตัวเอง ใส่รหัสรีเซ็ต แล้วตั้งรหัสผ่านใหม่ได้เลย</div>
+  <div class="row muted" style="flex-wrap:nowrap"><span style="flex:1;height:1px;background:#e2dcea"></span>ครูใหม่ / ยังไม่มีบัญชี<span style="flex:1;height:1px;background:#e2dcea"></span></div>
+  <a class="btn big mi" href="register.html" style="border:1.5px solid var(--p)">ลงทะเบียน / ตั้งรหัสใหม่</a>
+  <span class="foot">เปิดจาก LINE แล้วเข้าไม่ได้ ให้กด ⋯ › เปิดในเบราว์เซอร์</span>
+</form>`;
+$("#eye").onclick = () => { const p = $("#pw"); p.type = p.type === "password" ? "text" : "password"; $("#eye").textContent = p.type === "password" ? "ดู" : "ซ่อน"; };
+$("#fg").onclick = () => $("#fgt").hidden = !$("#fgt").hidden;
+$("#f").onsubmit = async e => {
+  e.preventDefault();
+  const f = new FormData(e.target), b = $("#go");
+  b.disabled = true; b.textContent = "กำลังเข้าสู่ระบบ…";
+  try { await loginTeacher(f.get("u"), f.get("p"), !!f.get("r")); sessionStorage.setItem("tx", "tin"); location.replace(url(safeNext)); }
+  catch (x) { toast(errMsg(x), true); b.disabled = false; b.textContent = "เข้าสู่ระบบ"; }
+};
+</script>
+</body>
+</html>

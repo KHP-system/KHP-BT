@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#4b2aa6">
+<title>บันทึกข้อความพฤติกรรมนักเรียน</title>
+<link rel="icon" href="assets/img/logo.png">
+<link rel="stylesheet" href="assets/css/app.css">
+<style>
+.act{gap:8px} .act .in:disabled{opacity:.45}
+</style>
+</head>
+<body>
+<div class="page" id="app"><p class="loading"><span class="spin"></span></p></div>
+<script type="module">
+import { db, mHeader, requireTeacher, toast, errMsg, esc, acad, isoDate, qs, fullName, DEFAULT_SIGNERS, advisorsOf, yearConfig, $, $$ } from "./assets/js/core.js";
+import { SIGNERS } from "./assets/js/behavior.js";
+import { doc, getDoc, getDocs, collection, updateDoc, addDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+const me = await requireTeacher();
+const editId = qs("id");
+const [ss, rs, cfg] = await Promise.all([getDoc(doc(db, "settings", "signers")).catch(() => null), getDocs(collection(db, "rosters")).catch(() => null), yearConfig()]);
+const SG = structuredClone(DEFAULT_SIGNERS.behavior); if (ss?.exists()) Object.assign(SG, ss.data().behavior || {});
+const STU = []; rs?.docs.forEach(d => { const r = d.data(); (r.students || []).forEach(s => STU.push({ ...s, level: r.level, room: r.room })); });
+let rec = null;
+if (editId) {
+  const s = await getDoc(doc(db, "behavior", editId)).catch(() => null);
+  if (!s?.exists()) { document.getElementById("app").innerHTML = '<div class="wrap"><h1>ไม่พบบันทึกนี้</h1></div>'; throw 0; }
+  rec = { id: editId, ...s.data() };
+  if (rec.createdUid !== me.uid && me.role !== "admin") { document.getElementById("app").innerHTML = '<div class="wrap"><h1>แก้ไขได้เฉพาะครูผู้บันทึก</h1></div>'; throw 0; }
+}
+const r = rec || {};
+const date = r.date || isoDate(), a0 = acad(date);
+const sec = (n, t, body) => `<section class="card"><h2><span style="display:inline-flex;width:28px;height:28px;border-radius:50%;background:var(--p);color:#fff;align-items:center;justify-content:center;font-size:16px;margin-right:8px">${n}</span>${t}</h2>${body}</section>`;
+const ac = r.actions || {}, sg = r.signers || {};
+const remembered = JSON.parse(localStorage.getItem("khp_systemTeacher") || '""');
+const sigVal = k => sg[k] ?? (rec ? "" : (k === "systemTeacher" ? remembered : SG[k]?.name || ""));
+document.getElementById("app").innerHTML = mHeader(rec ? "แก้ไขบันทึกพฤติกรรม" : "บันทึกข้อความพฤติกรรมนักเรียน", "แบบบันทึกการส่งต่อภายใน", { back: "teacher.html" }) + `
+<form class="wrap" id="f" novalidate style="max-width:760px">
+  ${sec(1, "ข้อมูลบันทึกข้อความ", `<div class="g2">
+    <label class="f">ที่ (เลขที่หนังสือ)<input class="in" id="fDocNo" placeholder="เช่น 15" value="${esc(r.docNo || "")}"><small>เว้นว่างได้</small></label>
+    <label class="f">วันที่<input class="in" id="fDate" type="date" value="${esc(date)}"></label>
+    <label class="f">ภาคเรียน<select class="in" id="fTerm"><option value="1">ภาคเรียนที่ 1</option><option value="2">ภาคเรียนที่ 2</option></select></label>
+    <label class="f">ปีการศึกษา<input class="in" id="fYear" inputmode="numeric" value="${esc(r.academicYear || a0.year)}"><small>คำนวณจากวันที่ให้อัตโนมัติ</small></label></div>
+    <label class="f">ครูผู้บันทึก<input class="in" id="fRecorder" value="${esc(r.createdBy || me.name)}"></label>`)}
+  ${sec(2, "ข้อมูลนักเรียน", `<label class="f">ค้นหานักเรียน (ชื่อ หรือ เลขประจำตัว)<input class="in" id="fFind" placeholder="พิมพ์อย่างน้อย 2 ตัว" autocomplete="off"></label>
+    <div id="sug" style="display:flex;flex-direction:column;border:1px solid #e2dcea;border-radius:12px;overflow:hidden" hidden></div>
+    <div class="g2">
+      <label class="f">รหัสนักเรียน (เลขประจำตัว)<input class="in" id="fSid" inputmode="numeric" value="${esc(r.studentId || "")}"></label>
+      <label class="f">ชื่อ-สกุล<input class="in" id="fName" placeholder="เช่น นายสมชาย ใจดี" value="${esc(r.studentName || "")}"></label></div>
+    <div class="g3">
+      <label class="f">ชั้น<select class="in" id="fLevel"><option value="">เลือก</option>${[1,2,3,4,5,6].map(l => `<option value="${l}">ม.${l}</option>`).join("")}</select></label>
+      <label class="f">ห้อง<input class="in" id="fRoom" inputmode="numeric" value="${esc(r.room || "")}"></label>
+      <label class="f">เลขที่<input class="in" id="fNo" inputmode="numeric" value="${esc(r.number || "")}"></label></div>`)}
+  ${sec(3, "พฤติกรรม", `<div class="row"><label class="chk" style="align-items:center"><input type="radio" name="conduct" value="good">ความประพฤติดี</label><label class="chk" style="align-items:center"><input type="radio" name="conduct" value="bad">ความประพฤติไม่เหมาะสม</label></div>
+    <label class="f">เรื่อง<input class="in" id="fSubject" placeholder="เช่น หนีเรียนคาบ 3 / ทะเลาะวิวาท / ช่วยเหลืองานโรงเรียน" value="${esc(r.subject || "")}"></label>
+    <label class="f">รายละเอียดเพิ่มเติม<textarea class="in" id="fDetail" rows="4">${esc(r.detail || "")}</textarea></label>`)}
+  ${sec(4, "ข้อสัญญาในการพัฒนาแก้ไขพฤติกรรมตนเอง", `<textarea class="in" id="fPromise" rows="2" placeholder="นักเรียนสัญญาว่าจะ...">${esc(r.promise || "")}</textarea>
+    <span class="muted small">✍️ ตอนพิมพ์ ท้ายส่วนนี้จะมีช่อง “ลงชื่อ ... นักเรียนผู้รับการช่วยเหลือ” ให้นักเรียนเซ็นชื่อ</span>`)}
+  ${sec(5, "บันทึกการให้คำปรึกษาเบื้องต้น", `<textarea class="in" id="fCounsel" rows="2">${esc(r.counsel || "")}</textarea>
+    <label class="f">ชื่อครูผู้ให้คำปรึกษา (พิมพ์ในวงเล็บใต้ลายเซ็น)<input class="in" id="fCounselor" value="${esc(r.counselor ?? (rec ? "" : me.name))}"></label>`)}
+  ${sec(6, "การดำเนินการแก้ไขพัฒนาปรับปรุง", `
+    <div class="row act"><label class="chk" style="align-items:center;min-width:250px"><input type="checkbox" id="aDeduct" ${ac.deduct?.on ? "checked" : ""}>ตัดคะแนนความประพฤติ</label><input class="in" id="aDeductPts" inputmode="numeric" style="width:100px" value="${esc(ac.deduct?.points || "")}"> คะแนน</div>
+    <div class="row act"><label class="chk" style="align-items:center;min-width:250px"><input type="checkbox" id="aObserve" ${ac.observe?.on ? "checked" : ""}>สังเกตและควบคุมพฤติกรรมเป็นเวลา</label><input class="in" id="aObserveAmt" inputmode="numeric" style="width:100px" value="${esc(ac.observe?.amount || "")}"><select class="in" id="aObserveUnit" style="width:120px"><option>วัน</option><option>สัปดาห์</option><option>เดือน</option></select></div>
+    <div class="row act"><label class="chk" style="align-items:center;min-width:250px"><input type="checkbox" id="aActivity" ${ac.activity?.on ? "checked" : ""}>ทำกิจกรรม</label><input class="in" id="aActivityText" placeholder="ระบุกิจกรรม เช่น ทำความสะอาดโรงอาหาร 3 วัน" style="flex:1;min-width:200px" value="${esc(ac.activity?.text || "")}"></div>
+    <div class="row act"><label class="chk" style="align-items:center;min-width:250px"><input type="checkbox" id="aOther" ${ac.other?.on ? "checked" : ""}>อื่น ๆ</label><input class="in" id="aOtherText" placeholder="ระบุ" style="flex:1;min-width:200px" value="${esc(ac.other?.text || "")}"></div>`)}
+  ${sec(7, "ชื่อผู้ลงนามท้ายแบบฟอร์ม", `<span class="muted small">ไม่บังคับ — ถ้ากรอกจะพิมพ์ในวงเล็บใต้ลายเซ็น · ข้อ 1 เติมจากรายชื่อครูที่ปรึกษาของห้อง · ข้อ 3–6 มาจาก ⚙ ตั้งค่า › ผู้ลงนาม (แก้ตรงนี้มีผลเฉพาะฉบับนี้)</span>
+    <div class="g2">${SIGNERS.map(([k, id, role], i) => `<label class="f">${i + 1}. ${role}<input class="in" id="${id}" value="${esc(sigVal(k))}"></label>`).join("")}</div>`)}
+  <div class="row" style="justify-content:flex-end"><a class="btn" href="teacher.html">ยกเลิก</a><button class="btn pri" id="btnSave" style="min-width:180px">${rec ? "บันทึกการแก้ไข" : "บันทึกและดูแบบฟอร์ม"}</button></div>
+</form>`;
+$("#fTerm").value = String(r.term || a0.term); $("#fLevel").value = String(r.level || "");
+$$('input[name=conduct]').forEach(x => x.checked = x.value === (r.conduct || "bad"));
+if (ac.observe?.unit) $("#aObserveUnit").value = ac.observe.unit;
+const ACTS = [["aDeduct", ["aDeductPts"]], ["aObserve", ["aObserveAmt", "aObserveUnit"]], ["aActivity", ["aActivityText"]], ["aOther", ["aOtherText"]]];
+const sync = () => ACTS.forEach(([cb, ins]) => ins.forEach(i => $("#" + i).disabled = !$("#" + cb).checked));
+ACTS.forEach(([cb, ins]) => $("#" + cb).onchange = () => { sync(); if ($("#" + cb).checked) $("#" + ins[0]).focus(); }); sync();
+$("#fDate").onchange = () => { if (!$("#fDate").value) return; const a = acad($("#fDate").value); $("#fTerm").value = a.term; $("#fYear").value = a.year; };
+let ADV = null;
+const fillAdvisor = async () => {
+  const l = $("#fLevel").value, rm = $("#fRoom").value; if (!l || !rm || $("#sAdvisor").value) return;
+  ADV ||= await advisorsOf(cfg.current); const n = ADV[`${l}-${+rm}`]; if (n?.length) $("#sAdvisor").value = n[0];
+};
+$("#fLevel").onchange = fillAdvisor; $("#fRoom").onchange = fillAdvisor;
+const pick = s => { $("#fSid").value = s.sid || ""; $("#fName").value = fullName(s); $("#fLevel").value = s.level; $("#fRoom").value = s.room; $("#fNo").value = s.no || ""; $("#sug").hidden = true; $("#fFind").value = ""; $("#sAdvisor").value = ""; fillAdvisor(); };
+$("#fFind").oninput = () => {
+  const q = $("#fFind").value.trim(), box = $("#sug");
+  if (q.length < 2) { box.hidden = true; return; }
+  const L = STU.filter(s => fullName(s).includes(q) || String(s.sid).includes(q)).slice(0, 8);
+  box.hidden = false;
+  box.innerHTML = L.length ? L.map((s, i) => `<button type="button" data-i="${i}" style="text-align:left;padding:10px 12px;border:0;border-bottom:1px solid #f0ebf6;background:#fff;font-size:17px;cursor:pointer">${esc(fullName(s))} <span class="muted small">ม.${s.level}/${s.room} · ${esc(s.sid)}</span></button>`).join("") : `<span class="muted small" style="padding:10px">ไม่พบในรายชื่อนักเรียน — กรอกเองด้านล่างได้</span>`;
+  $$("#sug button").forEach(b => b.onclick = () => pick(L[+b.dataset.i]));
+};
+$("#fSid").onchange = () => { const s = STU.find(x => String(x.sid) === $("#fSid").value.trim()); if (s && !$("#fName").value) pick(s); };
+$("#f").onsubmit = async e => {
+  e.preventDefault();
+  const v = id => $("#" + id).value.trim();
+  const need = [["fRecorder", "ชื่อครูผู้บันทึก"], ["fDate", "วันที่"], ["fSid", "รหัสนักเรียน"], ["fName", "ชื่อ-สกุล"], ["fLevel", "ชั้น"], ["fRoom", "ห้อง"], ["fSubject", "เรื่อง"]];
+  for (const [id, label] of need) if (!v(id)) { toast("กรุณากรอก " + label, true); $("#" + id).focus(); return; }
+  if ($("#aDeduct").checked && !(Number(v("aDeductPts")) > 0)) { toast("กรุณาระบุจำนวนคะแนนที่ตัด", true); return; }
+  if ($("#aObserve").checked && !(Number(v("aObserveAmt")) > 0)) { toast("กรุณาระบุระยะเวลาสังเกตพฤติกรรม", true); return; }
+  if ($("#aActivity").checked && !v("aActivityText")) { toast("กรุณาระบุกิจกรรม", true); return; }
+  if ($("#aOther").checked && !v("aOtherText")) { toast("กรุณาระบุการดำเนินการอื่น ๆ", true); return; }
+  const signers = {}; SIGNERS.forEach(([k, id]) => signers[k] = v(id));
+  localStorage.setItem("khp_systemTeacher", JSON.stringify(signers.systemTeacher));
+  const on = id => $("#" + id).checked;
+  const data = {
+    docNo: v("fDocNo"), createdBy: v("fRecorder"), date: v("fDate"), term: Number(v("fTerm")), academicYear: Number(v("fYear")) || acad(v("fDate")).year,
+    studentId: v("fSid"), studentName: v("fName").replace(/\s+/g, " "), level: Number(v("fLevel")), room: Number(v("fRoom")), number: v("fNo") ? Number(v("fNo")) : "",
+    conduct: $("input[name=conduct]:checked").value, subject: v("fSubject"), detail: v("fDetail"), promise: v("fPromise"), counsel: v("fCounsel"), counselor: v("fCounselor"),
+    actions: { deduct: { on: on("aDeduct"), points: on("aDeduct") ? Number(v("aDeductPts")) : 0 }, observe: { on: on("aObserve"), amount: on("aObserve") ? Number(v("aObserveAmt")) : "", unit: v("aObserveUnit") },
+      activity: { on: on("aActivity"), text: on("aActivity") ? v("aActivityText") : "" }, other: { on: on("aOther"), text: on("aOther") ? v("aOtherText") : "" } },
+    pointsDeducted: on("aDeduct") ? Number(v("aDeductPts")) : 0, signers, updatedAt: serverTimestamp()
+  };
+  $("#btnSave").disabled = true;
+  try {
+    let id = editId;
+    if (rec) await updateDoc(doc(db, "behavior", id), data);
+    else id = (await addDoc(collection(db, "behavior"), { ...data, createdUid: me.uid, createdAt: serverTimestamp() })).id;
+    toast("บันทึกเรียบร้อยแล้ว");
+    location.replace("behavior-doc.html?id=" + id);
+  } catch (x) { toast("บันทึกไม่สำเร็จ: " + errMsg(x), true); $("#btnSave").disabled = false; }
+};
+</script>
+</body>
+</html>

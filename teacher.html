@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#4b2aa6">
+<title>หน้าครู · ระบบดูแลช่วยเหลือนักเรียน</title>
+<link rel="icon" href="assets/img/logo.png">
+<link rel="stylesheet" href="assets/css/app.css">
+</head>
+<body>
+<div class="page wide-hd" id="app"><p class="loading"><span class="spin"></span></p></div>
+<script type="module">
+import { db, cHeader, icon, requireTeacher, transitionOnce, logout, esc, acad, isoDate, mondayOf, addDays, yearConfig, advisorsOf, roomsOfTeacher } from "./assets/js/core.js";
+import { hrId, hrSettings } from "./assets/js/homeroom.js";
+import { ymOf, hcId, roundState, roundText } from "./assets/js/haircut.js";
+import { getDoc, doc } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+transitionOnce("teacher", { tone: "purple", ico: "teacher", title: "ครู", sub: "บันทึกพฤติกรรม · โฮมรูม · ตรวจทรงผม · โทรศัพท์", en: "TEACHER" });
+sessionStorage.removeItem("tx");
+const me = await requireTeacher();
+const m = (ico, title, sub, href, soon) => `<a class="menu ${soon ? "soon" : "mi"}" href="${href}"${soon ? ' aria-disabled="true" tabindex="-1"' : ""}><span class="ico">${icon(ico, 30, "#fff")}</span><span class="mt"><b>${title}</b><span>${soon ? "เปิดใช้เร็ว ๆ นี้" : sub}</span></span><span class="go">›</span></a>`;
+document.getElementById("app").innerHTML = cHeader("สำหรับครู", `สวัสดี ${me.name}`) + `
+<div class="wrap wide cols2" style="padding-top:18px">
+  <section class="card" id="tasks" style="grid-column:1 / -1;gap:8px"><h2>งานของฉันสัปดาห์นี้</h2><p class="loading"><span class="spin"></span></p></section>
+  ${m("docpen", "บันทึกพฤติกรรม", "บันทึกข้อความ / การส่งต่อภายใน", "behavior-form.html")}
+  ${m("house", "บันทึกโฮมรูม", "ครูที่ปรึกษา", "hr-form.html")}
+  ${m("doccheck", "ตรวจทรงผม", "สัปดาห์แรกของเดือน", "hc-check.html")}
+  ${m("phone", "ขออนุญาตนำโทรศัพท์มาโรงเรียน", "ครูที่ปรึกษา / ครูผู้ดูแลกิจกรรม", "ph-form.html")}
+  ${m("group", "รายชื่อนักเรียนห้องฉัน", "เพิ่ม / ย้ายออก", "hc-roster.html")}
+  ${me.role === "admin" ? `<a class="menu dark mi" href="cert-queue.html"><span class="ico">${icon("lock", 30, "#fff", 1.9)}</span><span class="mt"><b>งานครูระบบดูแล (หลังบ้าน)</b><span>ใบรับรอง · สรุปพฤติกรรม · โฮมรูม · ทรงผม · โทรศัพท์ · ⚙ ตั้งค่า</span></span><span class="go" style="color:#fff;opacity:.6">›</span></a>` : ""}
+  <span class="foot">เข้าสู่ระบบในชื่อ ${esc(me.username)} · <a href="#" id="out">ออกจากระบบ</a></span>
+</div>`;
+document.getElementById("out").onclick = e => { e.preventDefault(); logout(); };
+(async () => {
+  const box = document.getElementById("tasks");
+  try {
+    const [cfg, S] = await Promise.all([yearConfig(), hrSettings()]); const adv = await advisorsOf(cfg.current), mine = roomsOfTeacher(adv, me.name);
+    if (!mine.length) { box.innerHTML = `<h2>งานของฉันสัปดาห์นี้</h2><span class="muted">ยังไม่มีชื่อคุณเป็นครูที่ปรึกษาห้องไหนในระบบ · ถ้าเป็นครูที่ปรึกษา แจ้งครูงานระบบให้เพิ่มที่ ⚙ ตั้งค่า › ครูที่ปรึกษา</span>`; return; }
+    const today = isoDate(), a = acad(today), mon = mondayOf(today), fri = addDays(mon, 4), ym = ymOf(), rs = roundState(ym);
+    const rows = await Promise.all(mine.map(async k => { const [l, r] = k.split("-");
+      const [h, c] = await Promise.all([getDoc(doc(db, "homeroom", hrId(a.year, a.term, l, r))).catch(() => null), getDoc(doc(db, "haircut", hcId(ym, l, r))).catch(() => null)]);
+      const n = (h?.data()?.entries || []).filter(e => e.date >= mon && e.date <= fri).length;
+      const hr = `<a class="row" href="hr-form.html" style="text-decoration:none;color:inherit;padding:8px 0;border-top:1px solid #f0ecf5"><span class="grow">🏠 โฮมรูม <b>ม.${l}/${r}</b></span>${n >= S.perWeek ? `<span class="st ready">ส่งแล้ว ${n} ครั้ง ✓</span>` : `<span class="st wait">${n ? `ส่งแล้ว ${n}/${S.perWeek}` : "ยังไม่ส่ง"} ›</span>`}</a>`;
+      const hc = rs === "closed" ? "" : `<a class="row" href="hc-check.html?room=${k}" style="text-decoration:none;color:inherit;padding:8px 0;border-top:1px solid #f0ecf5"><span class="grow">✂️ ตรวจทรงผม <b>ม.${l}/${r}</b> <span class="muted small">${roundText(ym)}</span></span>${c?.exists() ? `<span class="st ready">ตรวจแล้ว ✓</span>` : `<span class="st ${rs === "open" ? "fix" : "sign"}">${rs === "open" ? "ยังไม่ตรวจ" : "ใกล้ถึงรอบ"} ›</span>`}</a>`;
+      return hr + hc; }));
+    box.innerHTML = `<h2>งานของฉันสัปดาห์นี้</h2>${rows.join("")}`;
+  } catch (x) { console.error(x); box.hidden = true; }
+})();
+</script>
+</body>
+</html>

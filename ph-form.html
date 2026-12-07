@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#4b2aa6">
+<title>ขออนุญาตนำโทรศัพท์มาโรงเรียน</title>
+<link rel="icon" href="assets/img/logo.png">
+<link rel="stylesheet" href="assets/css/app.css">
+</head>
+<body>
+<div class="page" id="app"><p class="loading"><span class="spin"></span></p></div>
+<script type="module">
+import { db, mHeader, requireTeacher, toast, errMsg, esc, isoDate, addDays, fullName, $, $$ } from "./assets/js/core.js";
+import { dDay } from "./assets/js/phone.js";
+import { collection, getDocs, addDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+const me = await requireTeacher();
+const [ts, rs] = await Promise.all([getDocs(collection(db, "teachers")).catch(() => null), getDocs(collection(db, "rosters")).catch(() => null)]);
+const TN = (ts?.docs || []).map(d => d.data().name).filter(Boolean).sort((a, b) => a.localeCompare(b, "th"));
+const STU = []; rs?.docs.forEach(d => { const r = d.data(); (r.students || []).forEach(s => STU.push({ name: fullName(s), sid: s.sid, cls: `ม.${r.level}/${r.room}`, key: `${s.first} ${s.last} ${s.sid}` })); });
+const TODAY = isoDate(); let rows = [{ v: "", s: null }], manualT = !TN.includes(me.name);
+const app = document.getElementById("app");
+app.innerHTML = mHeader("ขออนุญาตนำโทรศัพท์มาโรงเรียน", "งานระบบดูแลช่วยเหลือนักเรียน", { back: "teacher.html" }) + `
+<form class="wrap" id="f" novalidate style="max-width:720px"><div id="sent"></div>
+  <section class="card"><h2>ข้อมูลการขออนุญาต</h2>
+    <label class="f">ชื่อครูที่ปรึกษา / ครูผู้ดูแลกิจกรรม<select class="in" id="fT">${TN.map(n => `<option ${n === me.name ? "selected" : ""}>${esc(n)}</option>`).join("")}<option value="__">— ไม่พบชื่อ พิมพ์เอง —</option></select></label>
+    <input class="in" id="fTx" placeholder="คำนำหน้า ชื่อ นามสกุล" value="${esc(me.name)}" ${manualT ? "" : "hidden"}>
+    <label class="f">วัตถุประสงค์การใช้งาน<textarea class="in" id="fWhy" rows="3" placeholder="เช่น ค้นคว้าข้อมูลประกอบการเรียน / ทำกิจกรรมในชั้นเรียน"></textarea></label>
+    <div class="f"><span>วันที่ขออนุญาต</span><div class="in" style="display:flex;align-items:center;gap:10px;background:#f4f1f8;color:#4f4a58"><span aria-hidden="true">🔒</span><b class="grow">${dDay(TODAY)}</b><span class="st sign">วันนี้</span></div><small>ระบบใส่วันที่กดส่งให้เอง แก้ไขไม่ได้</small></div>
+    <div class="f"><span>ช่วงวันที่ขอใช้งาน</span><div class="row" style="flex-wrap:nowrap"><input class="in" type="date" id="fFrom" value="${TODAY}" min="${TODAY}"><span>ถึง</span><input class="in" type="date" id="fTo" value="${TODAY}" min="${TODAY}"></div></div></section>
+  <section class="card"><h2>รายชื่อนักเรียน</h2><span class="muted small">พิมพ์ 2–3 ตัวอักษร ระบบแนะนำชื่อจากรายชื่อนักเรียน พร้อมห้อง</span><div id="rows" style="display:flex;flex-direction:column;gap:8px"></div>
+    <button type="button" class="btn" id="addR" style="align-self:flex-start">+ เพิ่มนักเรียน</button></section>
+  <button class="btn pri big" id="go" type="submit">✉ ส่งแบบฟอร์ม</button>
+  ${me.role === "admin" ? `<a class="btn" href="ph-list.html">📋 ดูข้อมูล / ปริ้น</a>` : ""}
+</form>`;
+$("#fT").onchange = e => { manualT = e.target.value === "__"; $("#fTx").hidden = !manualT; };
+if (manualT) $("#fT").value = "__";
+$("#fFrom").onchange = e => { if ($("#fTo").value < e.target.value) $("#fTo").value = e.target.value; $("#fTo").min = e.target.value; };
+function drawRows() {
+  $("#rows").innerHTML = rows.map((r, i) => `<div style="position:relative"><div class="row" style="flex-wrap:nowrap"><span class="muted" style="width:22px;text-align:right">${i + 1}</span><input class="in nm" data-i="${i}" value="${esc(r.v)}" placeholder="ชื่อ-นามสกุล นักเรียน" autocomplete="off">${r.s ? `<span class="st sign">${esc(r.s.cls)}</span>` : ""}<button type="button" class="btn sm dl" data-i="${i}" aria-label="ลบ">✕</button></div>
+    <div class="sg" data-i="${i}" hidden style="position:absolute;left:30px;right:44px;z-index:5;background:#fff;border:1px solid #e2dcea;border-radius:12px;box-shadow:0 8px 24px rgba(0,0,0,.1);overflow:hidden"></div></div>`).join("");
+  $$(".nm").forEach(inp => {
+    inp.oninput = () => { const i = +inp.dataset.i, q = inp.value.trim(); rows[i] = { v: inp.value, s: null }; const box = $(`.sg[data-i="${i}"]`);
+      const hits = q.length >= 2 ? STU.filter(s => s.key.includes(q) || s.name.includes(q)).slice(0, 6) : [];
+      box.hidden = !hits.length; box.innerHTML = hits.map((s, k) => `<button type="button" class="pick" data-k="${k}" style="display:flex;width:100%;justify-content:space-between;padding:10px 12px;border:0;border-bottom:1px solid #f0ecf5;background:#fff;font:inherit;text-align:left"><span>${esc(s.name)}</span><span class="muted">${esc(s.cls)}</span></button>`).join("");
+      box.querySelectorAll(".pick").forEach(b => b.onmousedown = ev => { ev.preventDefault(); rows[i] = { v: hits[+b.dataset.k].name, s: hits[+b.dataset.k] }; if (i === rows.length - 1) rows.push({ v: "", s: null }); drawRows(); $(`.nm[data-i="${i + 1}"]`)?.focus(); }); };
+    inp.onblur = () => setTimeout(() => { const b = $(`.sg[data-i="${inp.dataset.i}"]`); if (b) b.hidden = true; }, 150);
+  });
+  $$(".dl").forEach(b => b.onclick = () => { rows.splice(+b.dataset.i, 1); if (!rows.length) rows.push({ v: "", s: null }); drawRows(); });
+}
+$("#addR").onclick = () => { rows.push({ v: "", s: null }); drawRows(); $(`.nm[data-i="${rows.length - 1}"]`).focus(); };
+drawRows();
+$("#f").onsubmit = async e => {
+  e.preventDefault();
+  const teacher = (manualT ? $("#fTx").value : $("#fT").value).replace(/\s+/g, " ").trim(), purpose = $("#fWhy").value.trim(), from = $("#fFrom").value, to = $("#fTo").value;
+  const students = rows.filter(r => r.v.trim()).map(r => ({ name: r.v.replace(/\s+/g, " ").trim(), cls: r.s?.cls || "", sid: r.s?.sid || "" }));
+  if (!teacher) return toast("ใส่ชื่อครู", true); if (!purpose) return toast("กรอกวัตถุประสงค์", true);
+  if (!from || !to || to < from) return toast("ตรวจช่วงวันที่ขอใช้งาน", true); if (!students.length) return toast("เพิ่มรายชื่อนักเรียนอย่างน้อย 1 คน", true);
+  $("#go").disabled = true;
+  try {
+    const d = isoDate();
+    await addDoc(collection(db, "phone"), { date: d, ym: d.slice(0, 7), teacher, purpose, from, to, students, createdUid: me.uid, createdBy: me.name, createdAt: serverTimestamp() });
+    $("#sent").innerHTML = `<div class="note ok"><b>ส่งแบบฟอร์มแล้ว</b> · นักเรียน ${students.length} คน ใช้โทรศัพท์ได้ตามช่วงวันที่ขอ</div>`;
+    rows = [{ v: "", s: null }]; $("#fWhy").value = ""; drawRows(); window.scrollTo({ top: 0, behavior: "smooth" }); toast("ส่งแล้ว");
+  } catch (x) { toast(errMsg(x), true); } finally { $("#go").disabled = false; }
+};
+</script>
+</body>
+</html>

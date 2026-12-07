@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#4b2aa6">
+<title>หน้าแรก · ระบบดูแลช่วยเหลือนักเรียน</title>
+<link rel="icon" href="assets/img/logo.png">
+<link rel="stylesheet" href="assets/css/app.css">
+<style>
+.door{display:flex;flex-direction:column;align-items:center;gap:6px;background:#fff;border:2px solid var(--p);border-radius:20px;padding:22px 16px;text-decoration:none;color:var(--ink);text-align:center}
+.door.stu{border-color:var(--gold)}
+.door .big{width:84px;height:84px;border-radius:24px;display:flex;align-items:center;justify-content:center;box-shadow:0 8px 18px rgba(120,90,220,.22),inset 0 1px 0 rgba(255,255,255,.35);background:linear-gradient(135deg,#8a6ce6,#a58cef 55%,#c2b0f6)}
+.door.stu .big{background:linear-gradient(135deg,#d2a63a,#e3c063 55%,#f0d68a)}
+.door b{font-size:26px}.door span{font-size:16px;color:var(--ink2)}
+</style>
+</head>
+<body>
+<div class="page wide-hd" id="app"></div>
+<script type="module">
+import { cHeader, icon, authReady, url } from "./assets/js/core.js";
+const app = document.getElementById("app");
+app.innerHTML = cHeader("ระบบดูแลช่วยเหลือนักเรียน") + `
+<div class="wrap wide cols2" style="padding-top:22px">
+  <span style="text-align:center;font-size:21px;font-weight:700;color:var(--p)">คุณคือ…</span>
+  <a class="door stu mi" href="student.html" data-tx="student">
+    <span class="big">${icon("backpack", 48, "#fff", 1.9)}</span><b>นักเรียน</b><span>ขอใบรับรองความประพฤติ · ติดตามคำร้อง</span>
+  </a>
+  <a class="door mi" id="tdoor" href="login.html" data-tx="teacher">
+    <span class="big">${icon("teacher", 48, "#fff", 1.9)}</span><b>ครู</b><span>บันทึกพฤติกรรม · โฮมรูม · ตรวจทรงผม · โทรศัพท์</span>
+  </a>
+  <span class="foot">ลิงก์/QR สำหรับนักเรียน จะพาไปหน้านักเรียนโดยตรง</span>
+</div>`;
+// ครูที่ติ๊ก "จำการเข้าสู่ระบบ" ไว้ ไปหน้าครูได้เลย
+authReady().then(u => { if (u) document.getElementById("tdoor").href = url("teacher.html"); });
+</script>
+</body>
+</html>

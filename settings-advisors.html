@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#4b2aa6">
+<title>ตั้งค่า › ครูที่ปรึกษาแต่ละห้อง</title>
+<link rel="icon" href="assets/img/logo.png">
+<link rel="stylesheet" href="assets/css/app.css">
+</head>
+<body>
+<div class="page" id="app"><p class="loading"><span class="spin"></span></p></div>
+<script type="module">
+import { db, boHeader, settingsTop, teacherSubTabs, requireTeacher, toast, errMsg, esc, loadXLSX, icon, yearConfig, thDate, $, $$ } from "./assets/js/core.js";
+import { collection, getDocs, getDoc, doc, setDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+const me = await requireTeacher({ admin: true });
+const cfg = await yearConfig();
+const T = (await getDocs(collection(db, "teachers"))).docs.map(d => d.data().name).sort((a, b) => a.localeCompare(b, "th"));
+let year = cfg.current, lv = 1, A = {}, POOL = [], meta = null;
+const app = document.getElementById("app");
+app.innerHTML = boHeader("settings", "สำหรับครูงานระบบ · ตั้งค่า") + `<main class="bo">${settingsTop("accounts", teacherSubTabs("advisors"))}
+  <div class="row"><h2 class="grow">ครูที่ปรึกษาแต่ละห้อง</h2><label class="f" style="flex-direction:row;align-items:center;gap:8px">ปีการศึกษา<select class="in" id="yr" style="width:auto"><option value="${cfg.current}">${cfg.current}</option><option value="${cfg.current + 1}">${cfg.current + 1} (ปีถัดไป)</option></select></label></div>
+  <div class="note info small">ตั้งครั้งเดียว ใช้ร่วมกันทุกระบบ: <b>บันทึกพฤติกรรม · โฮมรูม · ตรวจทรงผม · รายชื่อนักเรียนในห้อง</b> · ห้องละ 1 หรือ 2 คนตามจริง</div>
+  <section class="card" id="poolBox" hidden></section>
+  <section class="card"><div class="row"><h2 class="grow">วิธีที่ 1 · อัปโหลดไฟล์คำสั่งแต่งตั้งครูที่ปรึกษา</h2><button class="btn sm" id="tpl">ดาวน์โหลดแบบฟอร์ม Excel</button></div>
+    <label class="btn" style="height:auto;padding:18px;border:2px dashed #cbbaf3;flex-direction:column;gap:4px">${icon("upload", 26)}<b>กดเพื่อเลือกไฟล์</b><span class="muted small">Word (.docx) · PDF · Excel (.xlsx)</span><input type="file" id="fl" accept=".docx,.pdf,.xlsx,.xls,.csv" hidden></label>
+    <span class="muted small">PDF ต้องเป็นไฟล์ที่พิมพ์จากคอมพิวเตอร์ ถ้าเป็นกระดาษที่สแกนมา ระบบอ่านตัวหนังสือไม่ได้ ให้กรอกลงแบบฟอร์ม Excel หรือพิมพ์ในตารางด้านล่างแทน</span>
+    <div id="rev"></div></section>
+  <section class="card"><h2>วิธีที่ 2 · พิมพ์ / แก้ในตาราง</h2>
+    <div class="chips" id="lvs"></div>
+    <div class="tw"><table class="t"><thead><tr><th style="width:80px">ห้อง</th><th>ครูที่ปรึกษาคนที่ 1</th><th>ครูที่ปรึกษาคนที่ 2 (ถ้ามี)</th><th style="width:80px">จำนวน</th></tr></thead><tbody id="tb"></tbody></table></div>
+    <datalist id="tn">${T.map(n => `<option value="${esc(n)}">`).join("")}</datalist>
+    <div class="row"><span class="muted small grow" id="meta"></span><button class="btn pri" id="sv" style="min-width:160px">บันทึก</button></div></section>
+</main>`;
+const rooms = l => cfg.rooms[l] || 0;
+async function load() {
+  const s = await getDoc(doc(db, "advisors", String(year))).catch(() => null);
+  const d = s?.exists() ? s.data() : {}; A = structuredClone(d.rooms || {}); POOL = d.pool || []; meta = d.updatedAt ? `แก้ไขล่าสุด ${thDate(d.updatedAt)}${d.updatedBy ? " · " + d.updatedBy : ""}` : "ยังไม่ได้บันทึก";
+  draw();
+}
+const used = () => new Set(Object.values(A).flat().filter(Boolean));
+function draw() {
+  $("#meta").textContent = meta;
+  const left = POOL.filter(n => !used().has(n));
+  $("#poolBox").hidden = !POOL.length;
+  $("#poolBox").innerHTML = `<div class="row"><h2 class="grow">ครูรอจัดห้อง (ที่ปรึกษา ม.3 และ ม.6 ปีที่แล้ว)</h2><span class="chip" style="height:32px">เหลือ ${left.length} คน</span></div>
+    <span class="muted small">หลังจับฉลากแล้ว เลือกชื่อลงห้อง ม.1 หรือ ม.4 ในตารางด้านล่าง · ม.2, ม.3, ม.5, ม.6 ครูที่ปรึกษาเลื่อนตามห้องมาให้แล้ว แก้ได้</span>
+    <div class="chips">${POOL.map(n => `<span class="chip" style="height:34px;${used().has(n) ? "opacity:.45;text-decoration:line-through" : ""}">${esc(n)}</span>`).join("")}</div>`;
+  $("#lvs").innerHTML = [1, 2, 3, 4, 5, 6].map(l => { const n = Array.from({ length: rooms(l) }, (_, i) => (A[`${l}-${i + 1}`] || []).filter(Boolean).length ? 1 : 0).reduce((a, b) => a + b, 0); return `<button class="chip solid" aria-pressed="${l === lv}" data-l="${l}">ม.${l} <span class="n">${n}/${rooms(l)}</span></button>`; }).join("");
+  $$("#lvs .chip").forEach(b => b.onclick = () => { lv = +b.dataset.l; draw(); });
+  $("#tb").innerHTML = Array.from({ length: rooms(lv) }, (_, i) => {
+    const k = `${lv}-${i + 1}`, [a = "", b = ""] = A[k] || [], n = [a, b].filter(Boolean).length;
+    const pick = left.length && (!a || !b) ? `<select class="in pk" data-k="${k}" style="margin-top:6px;height:36px;font-size:15px"><option value="">+ เลือกจากครูรอจัดห้อง…</option>${left.map(x => `<option>${esc(x)}</option>`).join("")}</select>` : "";
+    return `<tr><td><b>ม.${lv}/${i + 1}</b></td><td><input class="in av" data-k="${k}" data-i="0" list="tn" value="${esc(a)}" placeholder="คำนำหน้า ชื่อ นามสกุล">${pick}</td><td><input class="in av" data-k="${k}" data-i="1" list="tn" value="${esc(b)}" placeholder="—"></td>
+      <td><span class="st ${n ? "ready" : "fix"}">${n ? n + " คน" : "ยังไม่มี"}</span></td></tr>`;
+  }).join("");
+  $$(".av").forEach(i => i.onchange = () => { const k = i.dataset.k; const arr = [...(A[k] || ["", ""])]; arr[+i.dataset.i] = i.value.replace(/\s+/g, " ").trim(); A[k] = arr; draw(); });
+  $$(".pk").forEach(s => s.onchange = () => { const k = s.dataset.k, arr = [...(A[k] || ["", ""])]; if (!arr[0]) arr[0] = s.value; else arr[1] = s.value; A[k] = arr; draw(); });
+}
+$("#yr").onchange = e => { year = +e.target.value; load(); };
+$("#sv").onclick = async () => {
+  const clean = {}; for (const [k, v] of Object.entries(A)) { const a = (v || []).filter(Boolean); if (a.length) clean[k] = a; }
+  try { await setDoc(doc(db, "advisors", String(year)), { rooms: clean, pool: POOL, updatedAt: serverTimestamp(), updatedBy: me.name }); meta = "บันทึกแล้วเมื่อสักครู่ · " + me.name; draw(); toast("บันทึกครูที่ปรึกษาแล้ว"); } catch (x) { toast(errMsg(x), true); }
+};
+$("#tpl").onclick = async () => {
+  const X = await loadXLSX(); const rows = [["ห้อง", "ครูที่ปรึกษาคนที่ 1", "ครูที่ปรึกษาคนที่ 2"]];
+  [1, 2, 3, 4, 5, 6].forEach(l => { for (let r = 1; r <= rooms(l); r++) { const [a = "", b = ""] = A[`${l}-${r}`] || []; rows.push([`ม.${l}/${r}`, a, b]); } });
+  const ws = X.utils.aoa_to_sheet(rows); ws["!cols"] = [{ wch: 8 }, { wch: 32 }, { wch: 32 }];
+  const wb = X.utils.book_new(); X.utils.book_append_sheet(wb, ws, "ครูที่ปรึกษา"); X.writeFile(wb, `แบบฟอร์มครูที่ปรึกษา-${year}.xlsx`);
+};
+// ── อ่านไฟล์คำสั่ง ──
+const PRE = "(?:ว่าที่ร้อยตรีหญิง|ว่าที่ร้อยตรี|ว่าที่\\s?ร\\.ต\\.(?:หญิง)?|นางสาว|นาง|นาย|ดร\\.|น\\.ส\\.)";
+const NAME_RE = new RegExp(PRE + "\\s*[ก-๙]+\\s+[ก-๙]+", "g");
+const ROOM_RE = /(?:ม\.|มัธยมศึกษาปีที่\s*|ชั้น\s*)?([1-6])\s*\/\s*(\d{1,2})/;
+async function fileLines(f) {
+  const ext = f.name.split(".").pop().toLowerCase();
+  if (["xlsx", "xls", "csv"].includes(ext)) {
+    const X = await loadXLSX(); const wb = X.read(await f.arrayBuffer());
+    return wb.SheetNames.flatMap(n => X.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: false, defval: "" }).map(r => r.join(" | ")));
+  }
+  if (ext === "docx") {
+    const JSZip = (await import("https://cdn.jsdelivr.net/npm/jszip@3.10.1/+esm")).default;
+    const z = await JSZip.loadAsync(await f.arrayBuffer()); const xml = await z.file("word/document.xml").async("string");
+    const dom = new DOMParser().parseFromString(xml, "application/xml"), W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+    const out = [];
+    const text = el => [...el.getElementsByTagNameNS(W, "t")].map(t => t.textContent).join("");
+    const body = dom.getElementsByTagNameNS(W, "body")[0];
+    for (const el of body.children) {
+      if (el.localName === "tbl") for (const tr of el.getElementsByTagNameNS(W, "tr")) out.push([...tr.getElementsByTagNameNS(W, "tc")].map(tc => [...tc.getElementsByTagNameNS(W, "p")].map(text).join(" / ")).join(" | "));
+      else out.push(text(el));
+    }
+    return out;
+  }
+  if (ext === "pdf") {
+    const pdfjs = await import("https://cdn.jsdelivr.net/npm/pdfjs-dist@4.4.168/build/pdf.min.mjs");
+    pdfjs.GlobalWorkerOptions.workerSrc = "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.4.168/build/pdf.worker.min.mjs";
+    const pdf = await pdfjs.getDocument({ data: await f.arrayBuffer() }).promise; const out = [];
+    for (let p = 1; p <= pdf.numPages; p++) {
+      const tc = await (await pdf.getPage(p)).getTextContent(); const rows = new Map();
+      tc.items.forEach(it => { const y = Math.round(it.transform[5] / 4) * 4; if (!rows.has(y)) rows.set(y, []); rows.get(y).push(it); });
+      [...rows.entries()].sort((a, b) => b[0] - a[0]).forEach(([, its]) => out.push(its.sort((a, b) => a.transform[4] - b.transform[4]).map(i => i.str).join(" ")));
+    }
+    return out;
+  }
+  throw new Error("รองรับเฉพาะ .docx .pdf .xlsx");
+}
+const norm = n => String(n).replace(/\s+/g, "").replace(new RegExp("^" + PRE), "");
+function lev(a, b) { const m = a.length, n = b.length, d = Array.from({ length: m + 1 }, (_, i) => [i, ...Array(n).fill(0)]); for (let j = 1; j <= n; j++) d[0][j] = j; for (let i = 1; i <= m; i++) for (let j = 1; j <= n; j++) d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); return d[m][n]; }
+function matchName(n) {
+  const x = norm(n); const exact = T.find(t => norm(t) === x); if (exact) return { name: exact };
+  let best = null, bd = 9; for (const t of T) { const dd = lev(x, norm(t)); if (dd < bd) { bd = dd; best = t; } }
+  return bd <= 2 ? { name: n.replace(/\s+/g, " ").trim(), sys: best } : { name: n.replace(/\s+/g, " ").trim() };
+}
+$("#fl").onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+  $("#rev").innerHTML = '<p class="loading"><span class="spin"></span> กำลังอ่านไฟล์…</p>';
+  try {
+    const lines = (await fileLines(f)).map(s => s.replace(/\s+/g, " ").trim()).filter(Boolean);
+    const got = {}; let cur = null;
+    for (const ln of lines) {
+      const m = ln.match(ROOM_RE);
+      if (m && +m[2] <= 20) cur = `${m[1]}-${+m[2]}`;
+      if (!cur) continue;
+      const names = (ln.match(NAME_RE) || []).map(s => s.trim());
+      if (names.length) (got[cur] ||= []).push(...names);
+    }
+    const keys = Object.keys(got); if (!keys.length) { $("#rev").innerHTML = '<div class="note bad">ไม่พบชื่อห้องและครูในไฟล์นี้ — ลองใช้แบบฟอร์ม Excel แทน</div>'; return; }
+    const R = {}, fix = [];
+    for (const k of keys) R[k] = [...new Set(got[k])].slice(0, 2).map(n => { const m = matchName(n); if (m.sys) fix.push({ k, file: m.name, sys: m.sys }); return m.name; });
+    const all = [1, 2, 3, 4, 5, 6].flatMap(l => Array.from({ length: rooms(l) }, (_, i) => `${l}-${i + 1}`));
+    const miss = all.filter(k => !R[k]);
+    const total = new Set(Object.values(R).flat()).size;
+    $("#rev").innerHTML = `<div class="note info" style="display:flex;flex-direction:column;gap:8px"><b>${esc(f.name)}</b><span>อ่านได้ ${all.length - miss.length} จาก ${all.length} ห้อง · ครูที่ปรึกษา ${total} คน</span>
+      ${miss.length ? `<span>ไม่พบในไฟล์: ${miss.map(k => "ม." + k.replace("-", "/")).join(", ")} · ใส่ชื่อเองในตารางได้</span>` : ""}
+      ${fix.map((x, i) => `<div class="row" style="background:#fff;border-radius:10px;padding:8px 10px"><span class="grow"><b>ม.${x.k.replace("-", "/")}</b> ในไฟล์เขียน “${esc(x.file)}” แต่ในระบบมี “${esc(x.sys)}” · ใช้ชื่อไหน?</span><button class="btn sm pri fx" data-i="${i}" data-v="sys">${esc(x.sys)} (ในระบบ)</button><button class="btn sm fx" data-i="${i}" data-v="file">ตามไฟล์</button></div>`).join("")}
+      <div class="row"><button class="btn pri" id="apl">ใช้ข้อมูลจากไฟล์นี้ (แทนที่ตาราง)</button><button class="btn" id="cx">ยกเลิก</button></div></div>`;
+    const choice = fix.map(() => "sys");
+    $$(".fx").forEach(b => b.onclick = () => { choice[+b.dataset.i] = b.dataset.v; $$(`.fx[data-i="${b.dataset.i}"]`).forEach(x => x.classList.toggle("pri", x === b)); });
+    $("#cx").onclick = () => $("#rev").innerHTML = "";
+    $("#apl").onclick = () => { fix.forEach((x, i) => { if (choice[i] === "sys") R[x.k] = R[x.k].map(n => n === x.file ? x.sys : n); }); A = { ...A, ...R }; $("#rev").innerHTML = '<div class="note ok"><b>นำเข้าจากไฟล์คำสั่งแล้ว</b> · ตรวจในตารางด้านล่าง แก้ได้ แล้วกดบันทึก</div>'; draw(); };
+  } catch (x) { console.error(x); $("#rev").innerHTML = `<div class="note bad">อ่านไฟล์ไม่ได้: ${esc(x.message || x)}</div>`; }
+};
+load();
+</script>
+</body>
+</html>

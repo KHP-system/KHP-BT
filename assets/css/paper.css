@@ -1,0 +1,78 @@
+/* เอกสาร A4 (บันทึกข้อความ / สรุป) — ใช้ร่วมทุกระบบ */
+@font-face{font-family:'KHP Doc';font-weight:400;src:url(../fonts/doc-400.woff2) format('woff2')}
+@font-face{font-family:'KHP Doc';font-weight:700;src:url(../fonts/doc-700.woff2) format('woff2')}
+/* =========================================================
+   PAPER (A4) — used for screen preview, print and PDF
+   ========================================================= */
+.paper{width:210mm;min-height:297mm;background:#fff;color:#000;font-family:'KHP Doc',sans-serif;font-size:12pt;line-height:1.46;padding:9mm 14mm 6mm 22mm;position:relative;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.paper *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.paper.flow{min-height:0;padding:0;width:186mm}
+.paper .garuda{position:absolute;left:22mm;top:7mm;height:16.5mm}
+.paper .memo-title{text-align:center;font-size:21pt;font-weight:700;margin:2.5mm 0 3mm;line-height:1.3}
+.paper b{font-weight:700}
+.paper .row{display:flex;align-items:flex-end;gap:.35em;white-space:nowrap}
+.paper .row.ind{padding-left:14mm}
+.paper .fv{display:inline-block;border-bottom:1.3px dotted #000;padding:0 .35em;text-align:center;line-height:1.35;min-height:1.35em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.paper .fv.grow{flex:1;text-align:left}
+.paper .fv.l{text-align:left}
+.paper hr.memo{border:0;border-top:1.4px solid #000;margin:1mm 0 2mm}
+/* multi-line dotted area */
+.paper .ml{--lh:1.56em;line-height:var(--lh);min-height:calc(var(--lh) * var(--n,1));white-space:pre-wrap;word-break:break-word;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='4' height='100' viewBox='0 0 4 100' preserveAspectRatio='none'%3E%3Crect x='0' y='94' width='1.5' height='3' fill='%23000'/%3E%3C/svg%3E");
+  background-size:3.6px var(--lh);background-repeat:repeat}
+.paper .ml.ind{margin-left:14mm}
+.paper .ml .lbl{background:#fff;padding-right:.35em;font-weight:inherit}
+.paper .ml .lbl.b{font-weight:700}
+.paper .sigline{display:flex;justify-content:flex-end;margin-top:.6mm}
+/* ลายเซ็น: ชื่อในวงเล็บจัดกึ่งกลางตรงกับเส้นจุดลงชื่อพอดี */
+.paper .sig{display:inline-grid;grid-template-columns:auto var(--dw,52mm) auto;column-gap:.3em;align-items:end;line-height:1.42;white-space:nowrap}
+.paper .sig.rb{grid-template-columns:auto var(--dw,48mm)}
+.paper .sig .dl{display:block;border-bottom:1.3px dotted #000;margin-bottom:.32em}
+.paper .sig .cn{grid-column:2;display:flex;justify-content:center;min-width:0}
+.paper .sig .ndl{display:inline-block;border-bottom:1.3px dotted #000;width:calc(var(--dw,52mm) - 5mm)}
+.paper .acts-p{font-size:11.6pt;display:grid;grid-template-columns:80mm 1fr;column-gap:3mm;row-gap:1.4mm;margin:1mm 0 2.5mm}
+.paper .ai{display:flex;align-items:center;gap:.45em;white-space:nowrap;min-width:0}
+.paper .ai .fv{min-width:2.4em}
+.paper .ai .fv.grow{flex:1;min-width:0;white-space:normal;text-align:left}
+.paper .ai.top{align-items:flex-start}
+.paper .box{flex:none;width:6.2mm;height:6.2mm;border:1.4px solid #000;display:inline-grid;place-items:center;font-weight:700;font-size:12pt;line-height:1}
+.paper .box.s{width:5.2mm;height:5.2mm;font-size:11pt}
+.paper .sigs{display:grid;grid-template-columns:1fr 1fr;grid-template-rows:repeat(2,auto);grid-auto-flow:column;column-gap:4mm;row-gap:2.6mm;margin-top:6.5mm}
+.paper .opins{margin-top:2.5mm}
+.paper .opin + .opin{margin-top:1.5mm}
+.paper .opin .oh{font-weight:700;white-space:nowrap}
+.paper .opin .ml{margin:0}
+.paper .opin .osig{width:58%;margin-left:42%;display:flex;justify-content:center;margin-top:.8mm}
+.paper .opin .osig .sig{line-height:1.38;--dw:48mm}
+.paper .sigs .sig{justify-self:center;--dw:28mm}
+.paper .sigs .sig .ndl{width:40mm}
+.paper .meta-foot{position:absolute;left:22mm;right:14mm;bottom:5mm;font-size:8pt;color:#777;display:flex;justify-content:space-between}
+/* summary paper */
+.paper.sum{font-size:11.5pt;line-height:1.45;padding:12mm 12mm 12mm 12mm}
+.paper.sum.flow{padding:0}
+.sum-head{text-align:center;margin-bottom:4mm}
+.sum-head img{height:24mm}
+.sum-head .t1{font-size:16pt;font-weight:700;margin-top:1mm}
+.sum-head .t2{font-size:13pt;font-weight:600}
+.sum-head .t3{font-size:11.5pt}
+.paper table.st{display:table;border-radius:0;padding:0;white-space:normal;font-weight:400;gap:0;width:100%;border-collapse:collapse;font-size:10.5pt;line-height:1.4}
+.paper table.st th,.paper table.st td{border:1px solid #444;padding:1.2mm 1.6mm;vertical-align:top}
+.paper table.st th{background:#ece6f4;font-weight:700;text-align:center}
+.paper table.st td.c{text-align:center}
+.paper table.st tr{page-break-inside:avoid;break-inside:avoid}
+.paper table.st thead{display:table-header-group}
+.paper .sum-note{font-size:10pt;margin-top:3mm;border:1px solid #999;padding:2mm 3mm;border-radius:1.5mm;page-break-inside:avoid}
+.paper .sum-total{margin-top:2mm;font-size:11pt;font-weight:600}
+.paper .sum-foot{margin-top:2mm;font-size:9pt;color:#555;text-align:right}
+.pb{page-break-before:always;break-before:page}
+.pdf-host{position:fixed;left:-10000px;top:0;background:#fff}
+.doc-stage{overflow:hidden;padding:12px 0 28px}
+.doc-scale{transform-origin:top left}
+.doc-scale .paper{box-shadow:0 4px 24px rgba(0,0,0,.12);margin:0}
+#printArea{display:none}
+@media print{
+  body.printing > *:not(#printArea){display:none!important}
+  body.printing #printArea{display:block}
+  #printArea .paper{box-shadow:none;margin:0}
+}
+.doc-scale .paper .paper{box-shadow:none}

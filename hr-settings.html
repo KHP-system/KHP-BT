@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#4b2aa6">
+<title>ตั้งค่าโฮมรูม</title>
+<link rel="icon" href="assets/img/logo.png">
+<link rel="stylesheet" href="assets/css/app.css">
+</head>
+<body>
+<div class="page" id="app"><p class="loading"><span class="spin"></span></p></div>
+<script type="module">
+import { db, boHeader, requireTeacher, toast, errMsg, yearConfig, $ } from "./assets/js/core.js";
+import { hrSettings, termRange, weeksIn, PER_WEEK } from "./assets/js/homeroom.js";
+import { doc, setDoc } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+await requireTeacher({ admin: true });
+const cfg = await yearConfig(); const S = await hrSettings(true); let Y = cfg.current;
+const app = document.getElementById("app");
+function draw() {
+  const r1 = termRange(S, Y, 1), r2 = termRange(S, Y, 2);
+  app.innerHTML = boHeader("homeroom", "สำหรับครูงานระบบ · โฮมรูม") + `<main class="bo" style="max-width:820px">
+  <a class="btn sm" href="hr-progress.html" style="align-self:flex-start">← กลับหน้าติดตามโฮมรูม</a>
+  <div class="row"><h1 class="grow">ตั้งค่าโฮมรูม</h1><label class="f" style="flex-direction:row;align-items:center;gap:6px">ปีการศึกษา<select class="in" id="yr" style="width:auto">${[cfg.current, cfg.current + 1].map(y => `<option ${y === Y ? "selected" : ""}>${y}</option>`).join("")}</select></label></div>
+  <a class="note info" href="settings-promote.html" style="text-decoration:none">จำนวนห้องแต่ละชั้น · รายชื่อนักเรียน · ครูที่ปรึกษา อยู่ที่ ⚙ ตั้งค่า (ใช้ร่วมกันทุกระบบ) · ไปตั้งค่าจำนวนห้อง →</a>
+  <section class="card"><h2>เกณฑ์การส่งโฮมรูม</h2><span class="muted small">ใช้คิด % ในหน้าติดตาม ห้องไหนส่งถึงเกณฑ์ในสัปดาห์นั้นนับว่า “ส่งแล้ว”</span>
+    <label class="f">ส่งอย่างน้อย<select class="in" id="pw">${Object.entries(PER_WEEK).map(([k, v]) => `<option value="${k}" ${+k === S.perWeek ? "selected" : ""}>${v}</option>`).join("")}</select></label></section>
+  <section class="card"><h2>ช่วงภาคเรียน ปีการศึกษา ${Y}</h2><span class="muted small">ใช้แบ่งสัปดาห์ (สัปดาห์ที่ 1, 2, …) ในหน้าติดตามและรายงาน</span>
+    <div class="g2"><label class="f">ภาคเรียนที่ 1 เริ่ม<input class="in" type="date" id="s1" value="${r1.start}"></label><label class="f">ภาคเรียนที่ 1 สิ้นสุด<input class="in" type="date" id="e1" value="${r1.end}"></label>
+    <label class="f">ภาคเรียนที่ 2 เริ่ม<input class="in" type="date" id="s2" value="${r2.start}"></label><label class="f">ภาคเรียนที่ 2 สิ้นสุด<input class="in" type="date" id="e2" value="${r2.end}"></label></div>
+    <span class="muted small" id="wc"></span></section>
+  <div class="row"><span class="muted small grow">ใช้เฉพาะระบบโฮมรูม</span><button class="btn pri" id="sv" style="min-width:160px">บันทึก</button></div></main>`;
+  const wc = () => $("#wc").textContent = `ภาค 1: ${weeksIn($("#s1").value, $("#e1").value).length} สัปดาห์ · ภาค 2: ${weeksIn($("#s2").value, $("#e2").value).length} สัปดาห์`;
+  ["s1", "e1", "s2", "e2"].forEach(i => $("#" + i).onchange = wc); wc();
+  $("#yr").onchange = e => { Y = +e.target.value; draw(); };
+  $("#sv").onclick = async () => {
+    const t1 = { start: $("#s1").value, end: $("#e1").value }, t2 = { start: $("#s2").value, end: $("#e2").value };
+    if (!(t1.start < t1.end && t2.start < t2.end && t1.end < t2.start)) return toast("ตรวจวันที่: เริ่มต้องก่อนสิ้นสุด และภาค 1 ต้องจบก่อนภาค 2", true);
+    S.perWeek = +$("#pw").value; S.terms = { ...S.terms, [`${Y}-1`]: t1, [`${Y}-2`]: t2 };
+    try { await setDoc(doc(db, "settings", "homeroom"), S); toast("บันทึกตั้งค่าโฮมรูมแล้ว"); } catch (x) { toast(errMsg(x), true); }
+  };
+}
+draw();
+</script>
+</body>
+</html>

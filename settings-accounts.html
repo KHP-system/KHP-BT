@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#4b2aa6">
+<title>ตั้งค่า › ครู</title>
+<link rel="icon" href="assets/img/logo.png">
+<link rel="stylesheet" href="assets/css/app.css">
+</head>
+<body>
+<div class="page" id="app"><p class="loading"><span class="spin"></span></p></div>
+<script type="module">
+import { db, boHeader, settingsTop, teacherSubTabs, requireTeacher, toast, errMsg, esc, loadXLSX, icon, $, $$ } from "./assets/js/core.js";
+import { collection, getDocs, getDoc, doc, setDoc, updateDoc, deleteDoc, addDoc, writeBatch, Timestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+const me = await requireTeacher({ admin: true });
+const app = document.getElementById("app");
+app.innerHTML = boHeader("settings", "สำหรับครูงานระบบ · ตั้งค่า") + `<main class="bo">${settingsTop("accounts", teacherSubTabs("accounts"))}
+  <div class="kpis" id="kpi"></div>
+  <section class="card" style="flex-direction:row;flex-wrap:wrap;align-items:center;gap:14px">
+    <div style="flex:1;min-width:260px;display:flex;flex-direction:column;line-height:1.35"><b style="font-size:19px;color:var(--p)">รหัสลงทะเบียนของโรงเรียน</b>
+      <span class="muted">ครูใหม่ใช้ตอนลงทะเบียนครั้งแรก กันนักเรียนสมัครเป็นครู · เปลี่ยนได้ตลอด ไม่กระทบบัญชีที่สร้างแล้ว</span></div>
+    <span id="code" style="font-size:30px;font-weight:700;letter-spacing:.35em;color:var(--p);background:#f3eefb;border-radius:12px;padding:4px 18px">····</span>
+    <button class="btn" id="chg">เปลี่ยนรหัส</button>
+  </section>
+  <div id="reset"></div>
+  <section class="card">
+    <div class="row"><b style="font-size:19px;color:var(--p)" class="grow">เพิ่มรายชื่อครู</b>
+      <label class="btn">${icon("upload", 18)} อัปโหลดรายชื่อครู (Excel)<input type="file" id="xl" accept=".xlsx,.xls,.csv" hidden></label></div>
+    <span class="muted small">ไฟล์ Excel คอลัมน์แรก = ชื่อ-นามสกุล (มีคำนำหน้า) · คอลัมน์ที่สอง = ตำแหน่ง · ชื่อที่มีอยู่แล้วจะไม่ซ้ำ</span>
+    <form class="row" id="add"><input class="in" name="name" placeholder="ชื่อ-นามสกุล เช่น นางสมศรี ใจดี" style="flex:2;min-width:220px"><input class="in" name="pos" placeholder="ตำแหน่ง" value="ครู" style="flex:1;min-width:140px"><button class="btn pri">+ เพิ่มชื่อ</button></form>
+  </section>
+  <div class="row"><input class="in" id="q" placeholder="ค้นหาชื่อครู" style="max-width:320px"></div>
+  <div class="tw"><table class="t"><thead><tr><th>ชื่อครู</th><th>ตำแหน่ง</th><th>ชื่อผู้ใช้</th><th>สถานะ</th><th>สิทธิ์</th><th>จัดการ</th></tr></thead><tbody id="tb"><tr><td colspan="6" class="loading"><span class="spin"></span></td></tr></tbody></table></div>
+  <span class="muted small">ครูย้ายออก: กด “ระงับ” บัญชีจะเข้าไม่ได้ แต่บันทึกเดิมยังอยู่ · สิทธิ์ “ครูระบบดูแล” เข้าหลังบ้านและ ⚙ ตั้งค่าได้ · ลืมรหัสผ่าน: กด “รีเซ็ตรหัส” แล้วบอกรหัสให้ครู</span>
+</main>`;
+
+let T = [], U = {};
+async function load() {
+  const [ts, us, reg] = await Promise.all([getDocs(collection(db, "teachers")), getDocs(collection(db, "users")), getDoc(doc(db, "secret", "reg"))]);
+  T = ts.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => a.name.localeCompare(b.name, "th"));
+  U = {}; us.docs.forEach(d => { U[d.id] = { uid: d.id, ...d.data() }; });
+  $("#code").textContent = reg.exists() ? reg.data().code : "—";
+  draw();
+}
+function stOf(t) { const u = t.uid && U[t.uid]; if (!t.registered || !u) return "none"; return u.status === "active" ? "ok" : "off"; }
+function draw() {
+  const B = { ok: ["ใช้งานอยู่", "#e6f4ec", "#167a4a"], none: ["ยังไม่ลงทะเบียน", "#fbf3dc", "#7a5a00"], off: ["ระงับ", "#fdecea", "#b42318"] };
+  const cnt = k => T.filter(t => stOf(t) === k).length;
+  $("#kpi").innerHTML = [["ครูในรายชื่อ", T.length], ["ใช้งานอยู่", cnt("ok")], ["ยังไม่ลงทะเบียน", cnt("none")], ["ระงับ", cnt("off")]].map(([l, v]) => `<div class="kpi"><span>${l}</span><b>${v}</b></div>`).join("");
+  const q = $("#q").value.trim();
+  const rows = T.filter(t => !q || t.name.includes(q));
+  $("#tb").innerHTML = rows.map(t => {
+    const st = stOf(t), u = t.uid && U[t.uid], [lab, bg, fg] = B[st], self = u?.uid === me.uid;
+    return `<tr data-id="${t.id}"><td><b>${esc(t.name)}</b></td><td>${esc(t.position || "")}</td><td style="font-family:monospace">${esc(u?.username || "—")}</td>
+      <td><span class="st" style="background:${bg};color:${fg}">${lab}</span></td>
+      <td>${u ? `<select class="in role" style="height:38px;font-size:15px" ${self ? "disabled" : ""} aria-label="สิทธิ์ของ ${esc(t.name)}"><option value="teacher"${u.role === "teacher" ? " selected" : ""}>ครู</option><option value="admin"${u.role === "admin" ? " selected" : ""}>ครูระบบดูแล (หลังบ้าน)</option></select>` : '<span class="muted">—</span>'}</td>
+      <td><div class="row" style="gap:6px;flex-wrap:nowrap">${u && !self ? `<button class="btn sm rs">รีเซ็ตรหัส</button><button class="btn sm sp ${st === "ok" ? "danger" : ""}">${st === "ok" ? "ระงับ" : "เปิดใช้"}</button>` : ""}${!t.registered ? `<button class="btn sm danger del">ลบชื่อ</button>` : ""}</div></td></tr>`;
+  }).join("") || '<tr><td colspan="6" class="muted">ยังไม่มีรายชื่อครู — อัปโหลด Excel หรือเพิ่มทีละชื่อด้านบน</td></tr>';
+  $$("#tb tr[data-id]").forEach(tr => {
+    const t = T.find(x => x.id === tr.dataset.id), u = t.uid && U[t.uid];
+    tr.querySelector(".role")?.addEventListener("change", async e => { try { await updateDoc(doc(db, "users", u.uid), { role: e.target.value }); u.role = e.target.value; toast("เปลี่ยนสิทธิ์แล้ว"); } catch (x) { toast(errMsg(x), true); } });
+    tr.querySelector(".sp")?.addEventListener("click", async () => { const s = u.status === "active" ? "suspended" : "active"; try { await updateDoc(doc(db, "users", u.uid), { status: s }); u.status = s; draw(); toast(s === "active" ? "เปิดใช้บัญชีแล้ว" : "ระงับบัญชีแล้ว"); } catch (x) { toast(errMsg(x), true); } });
+    tr.querySelector(".del")?.addEventListener("click", async () => { if (!confirm(`ลบชื่อ ${t.name} ออกจากรายชื่อครู?`)) return; try { await deleteDoc(doc(db, "teachers", t.id)); T = T.filter(x => x !== t); draw(); } catch (x) { toast(errMsg(x), true); } });
+    tr.querySelector(".rs")?.addEventListener("click", () => reset(t, u));
+  });
+}
+async function reset(t, u) {
+  if (!confirm(`รีเซ็ตรหัสผ่านของ ${t.name}?\nบัญชีเดิมจะใช้ไม่ได้ จนกว่าครูจะตั้งรหัสใหม่ด้วยรหัสรีเซ็ต`)) return;
+  const code = String(Math.floor(100000 + Math.random() * 900000));
+  try {
+    const b = writeBatch(db);
+    b.set(doc(db, "resets", t.id), { code, role: u.role, expires: Timestamp.fromMillis(Date.now() + 24 * 3600e3) });
+    b.delete(doc(db, "usernames", u.username));
+    b.delete(doc(db, "users", u.uid));
+    b.update(doc(db, "teachers", t.id), { registered: false, uid: null });
+    await b.commit();
+    $("#reset").innerHTML = `<div class="note warn row" style="justify-content:space-between"><span>รหัสรีเซ็ตของ <b>${esc(t.name)}</b> (ใช้ได้ครั้งเดียว ภายใน 24 ชั่วโมง) — บอกครูให้กด “ลงทะเบียน / ตั้งรหัสใหม่”</span><b style="font-size:28px;letter-spacing:.25em">${code.slice(0, 3)} ${code.slice(3)}</b><button class="btn sm" onclick="this.parentNode.remove()">ปิด</button></div>`;
+    await load();
+  } catch (x) { toast(errMsg(x), true); }
+}
+$("#q").oninput = draw;
+$("#chg").onclick = async () => {
+  const c = prompt("ตั้งรหัสลงทะเบียนใหม่ (ตัวเลข 4–8 หลัก)"); if (c == null) return;
+  if (!/^\d{4,8}$/.test(c.trim())) return toast("ต้องเป็นตัวเลข 4–8 หลัก", true);
+  try { await setDoc(doc(db, "secret", "reg"), { code: c.trim() }); $("#code").textContent = c.trim(); toast("เปลี่ยนรหัสลงทะเบียนแล้ว"); } catch (x) { toast(errMsg(x), true); }
+};
+async function addNames(list) {
+  const have = new Set(T.map(t => t.name.replace(/\s+/g, " ").trim()));
+  const fresh = list.filter(x => x.name && !have.has(x.name));
+  for (let i = 0; i < fresh.length; i += 400) {
+    const b = writeBatch(db);
+    fresh.slice(i, i + 400).forEach(x => b.set(doc(collection(db, "teachers")), { name: x.name, position: x.pos || "ครู", registered: false, uid: null }));
+    await b.commit();
+  }
+  return fresh.length;
+}
+$("#add").onsubmit = async e => {
+  e.preventDefault(); const f = new FormData(e.target);
+  const name = String(f.get("name")).replace(/\s+/g, " ").trim(); if (!name) return;
+  try { const n = await addNames([{ name, pos: String(f.get("pos")).trim() }]); toast(n ? "เพิ่มชื่อแล้ว" : "ชื่อนี้มีอยู่แล้ว"); e.target.name.value = ""; load(); } catch (x) { toast(errMsg(x), true); }
+};
+$("#xl").onchange = async e => {
+  const file = e.target.files[0]; if (!file) return;
+  try {
+    const X = await loadXLSX();
+    const wb = X.read(await file.arrayBuffer());
+    const rows = X.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: false });
+    const list = rows.map(r => ({ name: String(r[0] || "").replace(/\s+/g, " ").trim(), pos: String(r[1] || "").trim() }))
+      .filter(x => x.name && !/ชื่อ|ลำดับ|^ที่$/.test(x.name) && /[ก-๙]/.test(x.name));
+    if (!list.length) return toast("ไม่พบรายชื่อในไฟล์ (คอลัมน์แรกต้องเป็นชื่อ-นามสกุล)", true);
+    if (!confirm(`พบ ${list.length} ชื่อในไฟล์ เพิ่มเข้ารายชื่อครู?`)) return;
+    const n = await addNames(list); toast(`เพิ่มชื่อใหม่ ${n} คน (ข้ามชื่อซ้ำ ${list.length - n})`); load();
+  } catch (x) { console.error(x); toast("อ่านไฟล์ไม่ได้: " + errMsg(x), true); }
+  e.target.value = "";
+};
+load().catch(x => toast(errMsg(x), true));
+</script>
+</body>
+</html>

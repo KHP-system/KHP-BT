@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#4b2aa6">
+<title>หน้านักเรียน · ระบบดูแลช่วยเหลือนักเรียน</title>
+<link rel="icon" href="assets/img/logo.png">
+<link rel="stylesheet" href="assets/css/app.css">
+</head>
+<body>
+<div class="page wide-hd" id="app"></div>
+<script type="module">
+import { cHeader, icon, transitionOnce } from "./assets/js/core.js";
+transitionOnce("student", { tone: "gold", ico: "backpack", title: "นักเรียน", sub: "ขอใบรับรองความประพฤติ · ติดตามคำร้อง", en: "STUDENT" });
+document.getElementById("app").innerHTML = cHeader("สำหรับนักเรียน") + `
+<div class="wrap wide cols2" style="padding-top:20px">
+  <a class="menu mi" href="request.html"><span class="ico">${icon("scroll", 30, "#fff")}</span><span class="mt"><b>ขอใบรับรองความประพฤติ</b><span>กรอกคำร้องออนไลน์</span></span><span class="go">›</span></a>
+  <a class="menu mi" href="track.html"><span class="ico">${icon("search", 30, "#fff")}</span><span class="mt"><b>ติดตามคำร้อง</b><span>พิมพ์ชื่อตัวเอง ดูสถานะ</span></span><span class="go">›</span></a>
+  <div class="note warn">เอกสารต้องรอผู้อำนวยการลงนาม ควรยื่นคำร้องล่วงหน้าก่อนวันที่ต้องใช้</div>
+  <span class="foot">หน้านี้มีเฉพาะงานของนักเรียน ไม่มีทางเข้าหน้าครู</span>
+</div>`;
+</script>
+</body>
+</html>

@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#4b2aa6">
+<title>ตรวจทรงผม</title>
+<link rel="icon" href="assets/img/logo.png">
+<link rel="stylesheet" href="assets/css/app.css">
+</head>
+<body>
+<div class="page" id="app"><p class="loading"><span class="spin"></span></p></div>
+<script type="module">
+import { db, mHeader, requireTeacher, toast, errMsg, esc, isoDate, thTime, qs, fullName, yearConfig, advisorsOf, roomsOfTeacher, $, $$ } from "./assets/js/core.js";
+import { ymOf, hcId, round, roundState, ymLabel, roundText, ST_LABEL } from "./assets/js/haircut.js";
+import { doc, getDoc, setDoc } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+const me = await requireTeacher();
+const cfg = await yearConfig(); const ADV = await advisorsOf(cfg.current);
+const mine = roomsOfTeacher(ADV, me.name);
+const YM = ymOf(), R = round(YM), RS = roundState(YM), closed = RS === "closed" && me.role !== "admin";
+let key = qs("room") || localStorage.getItem("khp_hc") || mine[0] || "", filter = "all", STU = [], D = null, picking = !key;
+const app = document.getElementById("app");
+const daysLeft = Math.max(0, Math.round((new Date(R.end + "T00:00:00") - new Date(isoDate() + "T00:00:00")) / 864e5));
+function pickRoom() {
+  app.innerHTML = mHeader("ตรวจทรงผม", "ครูที่ปรึกษา · โรงเรียนคลองหาดพิทยาคม", { back: "teacher.html" }) + `<div class="wrap" style="max-width:720px">
+    ${mine.length ? `<section class="card"><h2>ห้องของฉัน</h2><div class="chips">${mine.map(k => `<button class="chip solid pk" data-k="${k}">ม.${k.replace("-", "/")}</button>`).join("")}</div></section>` : `<div class="note warn">ยังไม่มีชื่อคุณเป็นครูที่ปรึกษาห้องไหนในระบบ เลือกห้องด้านล่าง หรือแจ้งครูงานระบบ</div>`}
+    <section class="card"><h2>เลือกห้อง</h2>${[1, 2, 3, 4, 5, 6].map(l => `<div class="chips"><b style="align-self:center;width:44px">ม.${l}</b>${Array.from({ length: cfg.rooms[l] || 0 }, (_, i) => `<button class="chip pk" data-k="${l}-${i + 1}">${l}/${i + 1}</button>`).join("")}</div>`).join("")}</section></div>`;
+  $$(".pk").forEach(b => b.onclick = () => { key = b.dataset.k; picking = false; localStorage.setItem("khp_hc", key); load(); });
+}
+async function load() {
+  if (picking) return pickRoom();
+  app.innerHTML = '<p class="loading"><span class="spin"></span></p>';
+  const [rs, ds] = await Promise.all([getDoc(doc(db, "rosters", key)).catch(() => null), getDoc(doc(db, "haircut", hcId(YM, ...key.split("-")))).catch(() => null)]);
+  STU = (rs?.exists() ? rs.data().students || [] : []).slice().sort((a, b) => (+a.no || 999) - (+b.no || 999));
+  D = ds?.exists() ? ds.data() : null; draw();
+}
+const stOf = s => { const v = D?.fails?.[s.sid]?.st; return !v ? "pass" : v === "fail" && RS === "closed" ? "nofix" : v; };
+function draw() {
+  const [l, r] = key.split("-"), adv = ADV[key] || [];
+  const n = { pass: 0, fail: 0, fixed: 0, nofix: 0 }; STU.forEach(s => n[stOf(s)]++);
+  const list = STU.filter(s => filter === "all" || (filter === "fail" ? ["fail", "nofix"].includes(stOf(s)) : stOf(s) === filter));
+  app.innerHTML = mHeader(`ตรวจทรงผม ม.${l}/${r}`, `ครูที่ปรึกษา · ${adv.join(", ") || "ยังไม่มีชื่อในระบบ"}`, { back: "teacher.html", right: `<button class="btn sm" id="chg" style="background:rgba(255,255,255,.18);color:#fff;border-color:rgba(255,255,255,.4)">เปลี่ยนห้อง</button>` }) + `
+  <div class="wrap" style="max-width:720px">
+    <section class="card" style="gap:4px"><b style="font-size:20px">รอบเดือน${ymLabel(YM)}</b><span>ตรวจ ${roundText(YM)} · นักเรียนแก้ทรงผมได้ถึงวันศุกร์</span>
+      <span class="${RS === "closed" ? "st got" : RS === "open" ? "st wait" : "st sign"}" style="align-self:flex-start;white-space:normal">${RS === "closed" ? "ปิดรอบแล้ว · คนที่ยังไม่ผ่านเป็น “ไม่แก้ไข”" : RS === "open" ? `ปิดรอบอีก ${daysLeft} วัน · คนที่ยัง “ไม่ผ่าน” ตอนปิดรอบ จะเป็น “ไม่แก้ไข”` : "ยังไม่ถึงรอบตรวจ (ตรวจล่วงหน้าได้)"}</span></section>
+    <div class="kpis" style="grid-template-columns:repeat(3,1fr)"><div class="kpi"><b style="color:var(--ok)">${n.pass}</b><span>ผ่าน</span></div><div class="kpi"><b style="color:var(--bad)">${n.fail + n.nofix}</b><span>${RS === "closed" ? "ไม่แก้ไข" : "ไม่ผ่าน"}</span></div><div class="kpi"><b style="color:var(--info)">${n.fixed}</b><span>แก้ไขแล้ว</span></div></div>
+    ${!STU.length ? `<div class="note warn">ห้องนี้ยังไม่มีรายชื่อนักเรียน · <a href="hc-roster.html?room=${key}">เพิ่มรายชื่อ</a> หรือแจ้งครูงานระบบให้อัปโหลด</div>` : ""}
+    <p class="muted small" style="margin:0">ทุกคนเป็น “ผ่าน” ไว้ก่อน กดเฉพาะคนที่ไม่ผ่าน · พอนักเรียนมาแก้แล้ว กด “แก้แล้ว”</p>
+    <div class="row"><div class="chips grow">${[["all", `ทั้งหมด ${STU.length}`], ["fail", `ไม่ผ่าน ${n.fail + n.nofix}`], ["fixed", `แก้แล้ว ${n.fixed}`]].map(([v, t]) => `<button class="chip" aria-pressed="${v === filter}" data-f="${v}">${t}</button>`).join("")}</div>
+      ${closed ? "" : `<button class="btn sm" id="all">✓ ผ่านทั้งห้อง</button>`}</div>
+    <section class="card" style="padding:4px 0;gap:0">${list.map(s => { const st = stOf(s); return `<div class="row" style="padding:10px 14px;border-bottom:1px solid #f0ecf5;flex-wrap:nowrap">
+      <span class="muted" style="width:26px;text-align:right">${esc(s.no || "")}</span><span class="grow" style="min-width:0">${fullName(s).split(" ").map(w => `<span style="white-space:nowrap">${esc(w)}</span>`).join(" ")}</span>
+      <div role="group" class="row" style="gap:4px;flex-wrap:nowrap">${[["pass", "ผ่าน", "ok"], ["fail", st === "nofix" ? "ไม่แก้ไข" : "ไม่ผ่าน", "bad"], ["fixed", "แก้แล้ว", "info"]].map(([v, t, c]) => { const on = st === v || (v === "fail" && st === "nofix"); return `<button class="btn sm sb" data-s="${esc(s.sid)}" data-v="${v}" ${closed ? "disabled" : ""} style="min-width:0;padding:0 10px;${on ? `background:var(--${c});color:#fff;border-color:var(--${c})` : ""}">${t}</button>`; }).join("")}</div></div>`; }).join("") || '<p class="muted" style="padding:12px 14px">ไม่มีรายชื่อในตัวกรองนี้</p>'}</section>
+    <span class="muted small">${D ? `บันทึกอัตโนมัติทุกครั้งที่กด · แก้ไขล่าสุด ${thTime(D.updatedAt)} โดย ${esc(D.checkedBy || "")}` : "ยังไม่ได้ตรวจรอบนี้ · กด “ผ่านทั้งห้อง” ถ้าทุกคนผ่าน"}</span>
+    <a class="btn" href="hc-roster.html?room=${key}">👥 จัดการรายชื่อนักเรียนห้องนี้</a></div>`;
+  $("#chg").onclick = () => { picking = true; load(); };
+  $$("[data-f]").forEach(b => b.onclick = () => { filter = b.dataset.f; draw(); });
+  $$(".sb").forEach(b => b.onclick = () => { const s = STU.find(x => x.sid === b.dataset.s), F = { ...(D?.fails || {}) }; if (b.dataset.v === "pass") delete F[s.sid]; else F[s.sid] = { st: b.dataset.v, name: fullName(s), no: s.no || "" }; save(F); });
+  $("#all")?.addEventListener("click", () => { const f = Object.keys(D?.fails || {}).length; if (f && !confirm(`ล้างสถานะ “ไม่ผ่าน/แก้แล้ว” ${f} คน ให้เป็น “ผ่าน” ทั้งหมด?`)) return; save({}); });
+}
+async function save(F) {
+  const [l, r] = key.split("-").map(Number);
+  const data = { ym: YM, level: l, room: r, year: cfg.current, n: STU.length, fails: F, checkedBy: me.name, updatedAt: new Date() };
+  const old = D; D = data; draw();
+  try { await setDoc(doc(db, "haircut", hcId(YM, l, r)), data); } catch (x) { D = old; draw(); toast(errMsg(x), true); }
+}
+load();
+</script>
+</body>
+</html>

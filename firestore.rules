@@ -1,0 +1,164 @@
+rules_version = '2';
+// ระบบดูแลช่วยเหลือนักเรียน · โรงเรียนคลองหาดพิทยาคม — กฎความปลอดภัย Firestore (ครบทุกระบบ)
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function me() { return get(/databases/$(database)/documents/users/$(request.auth.uid)).data; }
+    function isTeacher() { return signedIn() && exists(/databases/$(database)/documents/users/$(request.auth.uid)) && me().status == 'active'; }
+    function isAdmin() { return isTeacher() && me().role == 'admin'; }
+    function regCode() { return get(/databases/$(database)/documents/secret/reg).data.code; }
+    function bootstrapped() { return exists(/databases/$(database)/documents/config/bootstrap); }
+    function onlyKeys(keys) { return request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys); }
+
+    // ── ตั้งค่าระบบครั้งแรก (ใช้ได้ครั้งเดียว) ──
+    match /config/bootstrap {
+      allow read: if true;
+      allow create: if signedIn() && !bootstrapped() && request.resource.data.uid == request.auth.uid;
+    }
+    // รหัสลงทะเบียนครู: อ่านได้เฉพาะครูระบบดูแล · สร้างได้ตอนตั้งค่าครั้งแรก
+    match /secret/reg {
+      allow read, update: if isAdmin();
+      allow create: if signedIn() && !bootstrapped()
+        && getAfter(/databases/$(database)/documents/config/bootstrap).data.uid == request.auth.uid;
+    }
+
+    // ── รายชื่อครู (ใช้เลือกชื่อตอนลงทะเบียน) ──
+    match /teachers/{id} {
+      allow read: if true;
+      allow create, delete: if isAdmin()
+        || (signedIn() && !bootstrapped() && getAfter(/databases/$(database)/documents/config/bootstrap).data.uid == request.auth.uid);
+      allow update: if isAdmin()
+        // ครูลงทะเบียนตัวเอง: เปลี่ยนได้แค่ registered/uid ของชื่อที่ยังไม่ลงทะเบียน
+        || (signedIn() && resource.data.registered == false && onlyKeys(['registered', 'uid'])
+            && request.resource.data.registered == true && request.resource.data.uid == request.auth.uid
+            && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.teacherId == id);
+    }
+
+    // ── ชื่อผู้ใช้ → อีเมลภายใน (ใช้ตอนเข้าสู่ระบบ) ──
+    match /usernames/{name} {
+      allow get: if true;
+      allow list: if false;
+      allow create: if signedIn() && request.resource.data.uid == request.auth.uid
+        && name.matches('^[a-z0-9._-]{3,30}$')
+        && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.username == name;
+      allow delete: if isAdmin() || (signedIn() && resource.data.uid == request.auth.uid);
+    }
+
+    // ── บัญชีครู ──
+    match /users/{uid} {
+      allow read: if (signedIn() && request.auth.uid == uid) || isAdmin();
+      allow list: if isAdmin();
+      allow create: if signedIn() && request.auth.uid == uid
+        && request.resource.data.status == 'active'
+        && (
+          // ลงทะเบียนปกติ: ต้องใส่รหัสลงทะเบียนของโรงเรียนถูก และได้สิทธิ์แค่ "ครู"
+          (bootstrapped() && request.resource.data.role == 'teacher' && request.resource.data.code == regCode())
+          // ตั้งรหัสใหม่: ใช้รหัสรีเซ็ตที่ครูระบบดูแลให้ (ได้สิทธิ์เดิมกลับมา)
+          || (bootstrapped() && exists(/databases/$(database)/documents/resets/$(request.resource.data.teacherId))
+              && request.resource.data.code == get(/databases/$(database)/documents/resets/$(request.resource.data.teacherId)).data.code
+              && request.resource.data.role == get(/databases/$(database)/documents/resets/$(request.resource.data.teacherId)).data.role
+              && request.time < get(/databases/$(database)/documents/resets/$(request.resource.data.teacherId)).data.expires)
+          // ตั้งค่าครั้งแรก: คนแรกเป็นครูระบบดูแล
+          || (!bootstrapped() && request.resource.data.role == 'admin'
+              && getAfter(/databases/$(database)/documents/config/bootstrap).data.uid == request.auth.uid)
+        );
+      allow update: if isAdmin();
+      allow delete: if isAdmin();
+    }
+
+    // รหัสรีเซ็ต (ครูลืมรหัสผ่าน) — ครูระบบดูแลสร้าง · ใช้แล้วลบทิ้ง
+    match /resets/{tid} {
+      allow read, create, update: if isAdmin();
+      allow delete: if isAdmin()
+        || (signedIn() && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.teacherId == tid);
+    }
+
+    // ── ตั้งค่า (ผู้ลงนาม ฯลฯ) ──
+    match /settings/{id} {
+      allow read: if isTeacher();
+      allow write: if isAdmin();
+    }
+
+    // ── รายชื่อนักเรียน (1 เอกสารต่อ 1 ห้อง) ──
+    // ครูที่ปรึกษาเพิ่ม/ย้ายออกนักเรียนในห้องได้ · ลบทั้งห้องได้เฉพาะครูระบบดูแล
+    match /rosters/{room} {
+      allow read, create, update: if isTeacher();
+      allow delete: if isAdmin();
+    }
+    match /rosterArchive/{year} {
+      allow read, write: if isAdmin();
+    }
+    // ปีการศึกษาปัจจุบัน + จำนวนห้อง
+    match /config/year {
+      allow read: if isTeacher();
+      allow write: if isAdmin();
+    }
+    // ครูที่ปรึกษาแต่ละห้อง (1 เอกสารต่อปีการศึกษา)
+    match /advisors/{year} {
+      allow read: if isTeacher();
+      allow write: if isAdmin();
+    }
+    match /rosterLog/{id} {
+      allow read: if isTeacher();
+      allow create: if isTeacher();
+    }
+
+    // ── คำร้องขอใบรับรองความประพฤติ ──
+    // ตัวนับเลขคำร้อง: ใครก็เพิ่มได้ทีละ 1
+    match /counters/{id} {
+      allow read: if true;
+      allow create: if request.resource.data.n == 1 && (id.matches('^req-[0-9]{4}$') || isAdmin());
+      allow update: if (id.matches('^req-[0-9]{4}$') && request.resource.data.n == resource.data.n + 1) || isAdmin();
+    }
+    match /requests/{id} {
+      allow create: if request.resource.data.status == 'wait'
+        && request.resource.data.keys().hasAll(['no', 'first', 'last', 'level', 'room', 'purpose', 'createdAt'])
+        && request.resource.data.first is string && request.resource.data.first.size() > 0 && request.resource.data.first.size() < 80
+        && request.resource.data.last is string && request.resource.data.last.size() < 80
+        && request.resource.data.size() < 40;
+      allow read, update, delete: if isAdmin();
+    }
+    // สถานะสาธารณะ (นักเรียนพิมพ์ชื่อตัวเองเพื่อติดตาม) — เก็บแค่ข้อมูลที่จำเป็น
+    match /track/{id} {
+      allow read: if true;
+      allow create: if request.resource.data.status == 'wait'
+        && exists(/databases/$(database)/documents/requests/$(id)) == false
+        && getAfter(/databases/$(database)/documents/requests/$(id)).data.no == request.resource.data.no
+        && request.resource.data.size() < 16;
+      allow update, delete: if isAdmin();
+    }
+
+    // ── บันทึกพฤติกรรมนักเรียน ──
+    match /behavior/{id} {
+      allow create: if isTeacher() && request.resource.data.createdUid == request.auth.uid;
+      allow read: if isAdmin() || (isTeacher() && resource.data.createdUid == request.auth.uid);
+      allow update: if isAdmin() || (isTeacher() && resource.data.createdUid == request.auth.uid
+                                     && request.resource.data.createdUid == request.auth.uid);
+      allow delete: if isAdmin();
+    }
+
+    // ── โฮมรูม (1 เอกสารต่อห้องต่อภาคเรียน) ──
+    match /homeroom/{id} {
+      allow read: if isTeacher();
+      allow create, update: if isTeacher() && request.resource.data.entries is list && request.resource.data.entries.size() < 400;
+      allow delete: if isAdmin();
+    }
+
+    // ── ตรวจทรงผม (1 เอกสารต่อห้องต่อเดือน) ──
+    match /haircut/{id} {
+      allow read: if isTeacher();
+      allow create, update: if isTeacher() && request.resource.data.fails is map;
+      allow delete: if isAdmin();
+    }
+
+    // ── ขออนุญาตนำโทรศัพท์มาโรงเรียน (วันที่ขอ = เวลาเซิร์ฟเวอร์ตอนกดส่ง) ──
+    match /phone/{id} {
+      allow create: if isTeacher() && request.resource.data.createdUid == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.students is list && request.resource.data.students.size() > 0;
+      allow read: if isAdmin() || (isTeacher() && resource.data.createdUid == request.auth.uid);
+      allow update, delete: if isAdmin();
+    }
+  }
+}

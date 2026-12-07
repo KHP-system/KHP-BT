@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#5236c2">
+<title>ฝ่ายบริหารทั่วไป · โรงเรียนคลองหาดพิทยาคม</title>
+<link rel="icon" href="assets/img/logo.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@300;400;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+html,body{margin:0;height:100%}body{background:#5236c2}
+.sp{position:relative;display:block;width:100%;height:100%;min-height:100vh;overflow:hidden;text-decoration:none;color:#3a1670;font-family:'IBM Plex Sans Thai',sans-serif;
+  background:linear-gradient(160deg,#5236c2 0%,#7d5fe0 18%,#b39cf2 40%,#cdbcf7 52%,#a98af0 70%,#7a58dc 86%,#4f30b8 100%)}
+/* ── พื้นหลังแบบภาพที่ 2: แถบขาว/ม่วงเฉียงขึ้นขวา ไหลช้า ๆ ── */
+.rb{position:absolute;border-radius:50%;will-change:transform}
+.rb1{left:10%;width:150%;top:-2%;height:16%;background:#ffffff;filter:blur(38px);opacity:.75;transform:rotate(-26deg);animation:dA 15s ease-in-out infinite alternate}
+.rb2{left:-55%;width:160%;top:44%;height:15%;background:#ffffff;filter:blur(40px);opacity:.8;transform:rotate(-22deg);animation:dB 18s ease-in-out infinite alternate}
+.rb3{left:48%;width:110%;top:55%;height:17%;background:#6a46d8;filter:blur(42px);opacity:.6;transform:rotate(-22deg);animation:dA 20s ease-in-out infinite alternate-reverse}
+.rb4{left:-10%;width:150%;top:80%;height:10%;background:#ffffff;filter:blur(34px);opacity:.6;transform:rotate(-26deg);animation:dB 16s ease-in-out infinite alternate-reverse}
+.rb5{left:-40%;width:90%;top:-18%;height:34%;background:#4a2cb4;filter:blur(44px);opacity:.55;transform:rotate(-20deg);animation:dB 22s ease-in-out infinite alternate}
+@keyframes dA{to{translate:6% 3%}}
+@keyframes dB{to{translate:-6% -3%}}
+/* ── กราฟิกเส้นแบบภาพที่ 1: วิ่งออกมาแล้วค้างไว้ ── */
+.fx{position:absolute;pointer-events:none;overflow:visible}
+.fx.tl{top:0;left:0;transform-origin:0 0}
+.fx.tr{top:0;right:0;transform-origin:100% 0}
+.fx.rm{top:19%;right:0;transform-origin:100% 0}
+.fx.lm{top:33%;left:0;transform-origin:0 0}
+.fx.bl{bottom:0;left:0;transform-origin:0 100%}
+.fx.br{bottom:0;right:0;transform-origin:100% 100%}
+.fx .ln{fill:none;stroke:#fff;stroke-width:1.1;stroke-dasharray:1;stroke-dashoffset:1;animation:draw 1.3s cubic-bezier(.5,0,.2,1) forwards}
+.fx .ln.s{stroke-width:.8;opacity:.75}
+.fx .ln.c{stroke:#efe8ff;stroke-width:1.2}
+@keyframes draw{to{stroke-dashoffset:0}}
+.fx .sh{opacity:0;animation:fade 1.2s ease forwards}
+.fx .nd{opacity:0;transform-box:fill-box;transform-origin:center;animation:pop .45s cubic-bezier(.2,1.4,.4,1) forwards}
+@keyframes pop{from{opacity:0;transform:scale(0)}to{opacity:1;transform:scale(1)}}
+.fx .gd{opacity:0;animation:fade .9s ease forwards}
+.fx .sk{opacity:0;transform-box:fill-box;transform-origin:center;animation:pop .6s cubic-bezier(.2,1.3,.4,1) forwards}
+/* ── เนื้อหา ── */
+.stage{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:0 20px 70px;text-align:center}
+.wel{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;padding-bottom:70px;opacity:0;animation:welIn .9s cubic-bezier(.2,.8,.2,1) .2s forwards,welOut .7s ease 1.7s forwards}
+@keyframes welIn{from{opacity:0;transform:translateY(20px);filter:blur(6px)}to{opacity:1;transform:none;filter:blur(0)}}
+@keyframes welOut{from{opacity:1;transform:none;filter:blur(0)}to{opacity:0;transform:translateY(-16px) scale(.98);filter:blur(6px)}}
+.wel b{font-weight:700;font-size:40px;line-height:1.3;background:linear-gradient(100deg,#3a1670,#6a40c8,#3a1670);-webkit-background-clip:text;background-clip:text;color:transparent}
+.wel span{margin-top:6px;font-family:'IBM Plex Mono',monospace;font-size:12px;letter-spacing:.5em;padding-left:.5em;color:#5c43b8}
+.rise{opacity:0;transform:translateY(26px);animation:rise 1s cubic-bezier(.2,.8,.2,1) forwards}
+@keyframes rise{to{opacity:1;transform:none}}
+.logo{width:124px;height:auto;display:block;filter:drop-shadow(0 8px 18px rgba(50,20,130,.28));animation-delay:2.2s}
+.dept{margin-top:28px;font-weight:600;font-size:17px;letter-spacing:.12em;padding-left:.12em;color:#5233a8;animation-delay:2.7s}
+.name{margin-top:6px;font-weight:700;font-size:28px;line-height:1.35;white-space:nowrap;opacity:0;transform:translateY(26px);
+  background:linear-gradient(100deg,#34126a 0%,#34126a 40%,#8a5fe6 50%,#34126a 60%,#34126a 100%);background-size:250% 100%;background-position:100% 0;
+  -webkit-background-clip:text;background-clip:text;color:transparent;animation:rise 1s cubic-bezier(.2,.8,.2,1) 3s forwards,shim 3s ease-in-out 4s infinite}
+@keyframes shim{0%{background-position:100% 0}60%,100%{background-position:-50% 0}}
+.en{margin-top:8px;font-family:'IBM Plex Mono',monospace;font-size:11px;letter-spacing:.34em;padding-left:.34em;color:#5c47b0;white-space:nowrap;animation-delay:3.3s}
+.load{position:absolute;left:50%;bottom:98px;width:180px;margin-left:-90px;display:flex;flex-direction:column;gap:9px;align-items:center;opacity:0;animation:fade .5s ease 3.4s forwards}
+.bar{width:100%;height:3px;border-radius:3px;background:rgba(60,30,150,.16);overflow:hidden}
+.bar i{display:block;height:100%;width:0;border-radius:3px;background:linear-gradient(90deg,#8d6ae8,#4a2276);animation:load 1.2s cubic-bezier(.6,0,.2,1) 3.4s forwards}
+@keyframes load{to{width:100%}}
+.st{position:relative;width:100%;height:16px;text-align:center;font-family:'IBM Plex Mono',monospace;font-size:11px;letter-spacing:.04em;color:#4d36a0}
+.st span{position:absolute;left:0;right:0;opacity:0}
+.st span:nth-child(1){animation:st .7s ease 3.4s}
+.st span:nth-child(2){color:#34126a;font-weight:500;animation:fade .4s ease 4.6s forwards}
+@keyframes st{20%,80%{opacity:1}}
+.tap{position:absolute;left:0;right:0;bottom:44px;text-align:center;font-size:14px;font-weight:600;letter-spacing:.08em;color:#fff;text-shadow:0 1px 8px rgba(50,20,140,.55);opacity:0;animation:fade .5s ease 4.8s forwards,pulse 2.2s ease-in-out 5.3s infinite}
+@keyframes pulse{50%{opacity:.5}}
+@keyframes fade{to{opacity:1}}
+/* ── responsive: tablet / computer ── */
+@media (min-width:761px){
+ .fx{transform:scale(1.4)}
+ .logo{width:150px}
+ .wel b{font-size:54px}
+ .dept{font-size:21px}
+ .name{font-size:38px}
+ .en{font-size:13px}
+ .load{width:240px;margin-left:-120px}
+}
+@media (prefers-reduced-motion: reduce){.sp,.sp *{animation:none!important}.wel{display:none}.rise,.name,.load,.tap,.st span:nth-child(2),.fx .sh,.fx .nd,.fx .gd,.fx .sk{opacity:1;transform:none}.fx .ln{stroke-dashoffset:0}.bar i{width:100%}}
+</style>
+</head>
+<body>
+<a class="sp" href="home.html" aria-label="เข้าสู่ระบบ">
+  <div class="rb rb5"></div><div class="rb rb1"></div><div class="rb rb3"></div><div class="rb rb2"></div><div class="rb rb4"></div>
+  <svg class="fx tl" viewBox="0 0 340 200" width="340" height="200" aria-hidden="true"><defs><filter id="glow" x="-1" y="-1" width="3" height="3"><feGaussianBlur stdDeviation="3"/></filter></defs><path class="sh" style="animation-delay:2.2s" d="M0 0H215C170 55 105 92 0 104Z" fill="#3f24a8" fill-opacity=".32"/><path class="sh" style="animation-delay:2.3s" d="M0 104C105 92 170 55 215 0H260C215 70 140 140 0 168Z" fill="#fff" fill-opacity=".09"/><path class="ln " pathLength="1" style="animation-delay:2.3s" d="M0 104C105 92 170 55 215 0"/><path class="ln " pathLength="1" style="animation-delay:2.45s" d="M-10 178C80 160 120 120 170 82C215 48 260 18 330 -6"/><path class="ln s" pathLength="1" style="animation-delay:2.6s" d="M-10 140C55 132 100 110 140 70"/><g class="gd" style="animation-delay:3.2s" fill="#fff" opacity="0.55"><circle cx="12" cy="16" r="1.5"/><circle cx="25" cy="16" r="1.5"/><circle cx="38" cy="16" r="1.5"/><circle cx="51" cy="16" r="1.5"/><circle cx="12" cy="29" r="1.5"/><circle cx="25" cy="29" r="1.5"/><circle cx="38" cy="29" r="1.5"/><circle cx="51" cy="29" r="1.5"/><circle cx="12" cy="42" r="1.5"/><circle cx="25" cy="42" r="1.5"/><circle cx="38" cy="42" r="1.5"/><circle cx="51" cy="42" r="1.5"/><circle cx="12" cy="55" r="1.5"/><circle cx="25" cy="55" r="1.5"/><circle cx="38" cy="55" r="1.5"/><circle cx="51" cy="55" r="1.5"/></g><g class="sk" style="animation-delay:3.7s"><circle cx="96" cy="117" r="7.700000000000001" fill="#fff" opacity=".35" filter="url(#glow)"/><path d="M96 110Q96.8 116.2 103 117Q96.8 117.8 96 124Q95.2 117.8 89 117Q95.2 116.2 96 110Z" fill="#fff"/></g></svg><svg class="fx tr" viewBox="290 0 100 170" width="100" height="170" aria-hidden="true"><path class="ln c" pathLength="1" style="animation-delay:2.5s" d="M372 -4V52L342 82V148"/><circle class="nd" style="animation-delay:3.6s" cx="342" cy="152" r="3.2" fill="#fff"/><path class="ln c s" pathLength="1" style="animation-delay:2.65s" d="M356 -4V36L328 64V104"/><circle class="nd" style="animation-delay:3.7s" cx="328" cy="107" r="2.6" fill="#fff"/></svg><svg class="fx rm" viewBox="320 160 70 470" width="70" height="470" aria-hidden="true"><path class="sh" style="animation-delay:2.5s" d="M392 170H364Q340 170 340 194V560L392 560Z" fill="#fff" fill-opacity=".1"/><path class="ln c" pathLength="1" style="animation-delay:2.55s" d="M400 250L352 298V548L328 572V610"/><circle class="nd" style="animation-delay:3.6s" cx="352" cy="298" r="3.4" fill="#fff"/><path class="ln c s" pathLength="1" style="animation-delay:2.75s" d="M400 420L374 446V520"/><circle class="nd" style="animation-delay:3.8s" cx="374" cy="524" r="2.6" fill="#fff"/><g class="gd" style="animation-delay:3.3s" fill="#fff" opacity="0.5"><circle cx="344" cy="206" r="1.4"/><circle cx="357" cy="206" r="1.4"/><circle cx="370" cy="206" r="1.4"/><circle cx="383" cy="206" r="1.4"/><circle cx="344" cy="219" r="1.4"/><circle cx="357" cy="219" r="1.4"/><circle cx="370" cy="219" r="1.4"/><circle cx="383" cy="219" r="1.4"/><circle cx="344" cy="232" r="1.4"/><circle cx="357" cy="232" r="1.4"/><circle cx="370" cy="232" r="1.4"/><circle cx="383" cy="232" r="1.4"/><circle cx="344" cy="245" r="1.4"/><circle cx="357" cy="245" r="1.4"/><circle cx="370" cy="245" r="1.4"/><circle cx="383" cy="245" r="1.4"/></g><g class="sk" style="animation-delay:3.85s"><circle cx="352" cy="298" r="8.8" fill="#fff" opacity=".35" filter="url(#glow)"/><path d="M352 290Q352.8 297.2 360 298Q352.8 298.8 352 306Q351.2 298.8 344 298Q351.2 297.2 352 290Z" fill="#fff"/></g></svg><svg class="fx lm" viewBox="0 276 44 84" width="44" height="84" aria-hidden="true"><g class="gd" style="animation-delay:3.35s" fill="#fff" opacity="0.5"><circle cx="12" cy="286" r="1.5"/><circle cx="27" cy="286" r="1.5"/><circle cx="12" cy="301" r="1.5"/><circle cx="27" cy="301" r="1.5"/><circle cx="12" cy="316" r="1.5"/><circle cx="27" cy="316" r="1.5"/><circle cx="12" cy="331" r="1.5"/><circle cx="27" cy="331" r="1.5"/><circle cx="12" cy="346" r="1.5"/><circle cx="27" cy="346" r="1.5"/></g></svg><svg class="fx bl" viewBox="0 560 100 284" width="100" height="284" aria-hidden="true"><path class="ln c" pathLength="1" style="animation-delay:2.6s" d="M-6 664L54 604"/><circle class="nd" style="animation-delay:3.6s" cx="54" cy="604" r="3.4" fill="#fff"/><path class="ln c" pathLength="1" style="animation-delay:2.7s" d="M12 844V722L46 688V650"/><circle class="nd" style="animation-delay:3.75s" cx="46" cy="648" r="3" fill="#fff"/><path class="ln c s" pathLength="1" style="animation-delay:2.85s" d="M-6 760L28 726V700"/><circle class="nd" style="animation-delay:3.9s" cx="28" cy="698" r="2.4" fill="#d9ccff"/><g class="sk" style="animation-delay:4.0s"><circle cx="26" cy="574" r="5.5" fill="#fff" opacity=".35" filter="url(#glow)"/><path d="M26 569Q26.8 573.2 31 574Q26.8 574.8 26 579Q25.2 574.8 21 574Q25.2 573.2 26 569Z" fill="#fff"/></g><g class="sk" style="animation-delay:4.05s"><circle cx="72" cy="800" r="6.6000000000000005" fill="#fff" opacity=".35" filter="url(#glow)"/><path d="M72 794Q72.8 799.2 78 800Q72.8 800.8 72 806Q71.2 800.8 66 800Q71.2 799.2 72 794Z" fill="#fff"/></g></svg><svg class="fx br" viewBox="0 600 390 244" width="390" height="244" aria-hidden="true"><path class="sh" style="animation-delay:2.4s" d="M392 844H190C250 770 320 735 392 726Z" fill="#3f24a8" fill-opacity=".28"/><path class="ln s" pathLength="1" style="animation-delay:2.5s" d="M-10 700C110 650 260 622 400 612"/><path class="ln " pathLength="1" style="animation-delay:2.6s" d="M190 850C250 770 320 735 400 726"/><path class="ln s" pathLength="1" style="animation-delay:2.75s" d="M250 850C300 800 350 780 400 772"/><path class="ln s" pathLength="1" style="animation-delay:2.85s" d="M110 850C170 790 240 752 330 735"/><g class="gd" style="animation-delay:3.4s" fill="#fff" opacity="0.5"><circle cx="330" cy="640" r="1.4"/><circle cx="343" cy="640" r="1.4"/><circle cx="356" cy="640" r="1.4"/><circle cx="369" cy="640" r="1.4"/><circle cx="382" cy="640" r="1.4"/><circle cx="330" cy="653" r="1.4"/><circle cx="343" cy="653" r="1.4"/><circle cx="356" cy="653" r="1.4"/><circle cx="369" cy="653" r="1.4"/><circle cx="382" cy="653" r="1.4"/><circle cx="330" cy="666" r="1.4"/><circle cx="343" cy="666" r="1.4"/><circle cx="356" cy="666" r="1.4"/><circle cx="369" cy="666" r="1.4"/><circle cx="382" cy="666" r="1.4"/><circle cx="330" cy="679" r="1.4"/><circle cx="343" cy="679" r="1.4"/><circle cx="356" cy="679" r="1.4"/><circle cx="369" cy="679" r="1.4"/><circle cx="382" cy="679" r="1.4"/></g><g class="sk" style="animation-delay:3.95s"><circle cx="300" cy="621" r="6.6000000000000005" fill="#fff" opacity=".35" filter="url(#glow)"/><path d="M300 615Q300.8 620.2 306 621Q300.8 621.8 300 627Q299.2 621.8 294 621Q299.2 620.2 300 615Z" fill="#fff"/></g></svg>
+  <div class="wel"><b>ยินดีต้อนรับ</b><span>WELCOME</span></div>
+  <div class="stage">
+    <img class="rise logo" src="assets/img/logo.png" alt="ตราโรงเรียนคลองหาดพิทยาคม">
+    <span class="rise dept">ฝ่ายบริหารทั่วไป</span>
+    <span class="name">โรงเรียนคลองหาดพิทยาคม</span>
+    <span class="rise en">KLONGHADPITTAYAKOM SCHOOL</span>
+  </div>
+  <div class="load">
+    <div class="bar"><i></i></div>
+    <div class="st"><span>กำลังเตรียมระบบ…</span><span>✓ พร้อมใช้งาน</span></div>
+  </div>
+  <span class="tap">แตะเพื่อเข้าสู่ระบบ</span>
+</a>
+<script>
+  // หน้าเปิดแอป: เล่นจบแล้วเข้าหน้าแรกเอง (หรือแตะเพื่อข้าม)
+  setTimeout(function(){ location.replace('home.html'); }, 5600);
+</script>
+</body>
+</html>

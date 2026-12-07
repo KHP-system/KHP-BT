@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#4b2aa6">
+<title>ตั้งค่าระบบครั้งแรก</title>
+<link rel="icon" href="assets/img/logo.png">
+<link rel="stylesheet" href="assets/css/app.css">
+</head>
+<body>
+<div class="page" id="app"><p class="loading"><span class="spin"></span></p></div>
+<script type="module">
+import { db, auth, mHeader, toast, errMsg, esc, normUser, validUser, $ } from "./assets/js/core.js";
+import { doc, getDoc, collection, writeBatch, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { createUserWithEmailAndPassword, setPersistence, browserLocalPersistence } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+const app = document.getElementById("app");
+const done = (await getDoc(doc(db, "config", "bootstrap")).catch(() => null))?.exists();
+if (done) {
+  app.innerHTML = mHeader("ตั้งค่าระบบครั้งแรก") + `<div class="wrap" style="padding-top:40px;text-align:center"><h1>ระบบตั้งค่าเรียบร้อยแล้ว</h1><p class="muted">หน้านี้ใช้ได้ครั้งเดียวตอนเริ่มระบบ</p><a class="btn pri" href="login.html">ไปหน้าเข้าสู่ระบบ</a></div>`;
+} else {
+  app.innerHTML = mHeader("ตั้งค่าระบบครั้งแรก", "ทำครั้งเดียว โดยครูผู้ดูแลระบบ") + `
+  <form class="wrap" id="f">
+    <div class="note info">หน้านี้สร้าง <b>บัญชีครูระบบดูแลคนแรก</b> และ <b>รหัสลงทะเบียนของโรงเรียน</b> · ใช้ได้ครั้งเดียว พอทำเสร็จหน้านี้จะปิดเอง</div>
+    <section class="card">
+      <h2>ข้อมูลของคุณ</h2>
+      <label class="f">ชื่อ-นามสกุล (มีคำนำหน้า)<input class="in" name="name" placeholder="เช่น นางสาวนัทจรินทร์ ชาวสวน" required></label>
+      <label class="f">ตำแหน่ง<input class="in" name="pos" value="ครู" required></label>
+      <label class="f">ชื่อผู้ใช้ (ภาษาอังกฤษหรือตัวเลข)<input class="in" name="u" autocapitalize="none" spellcheck="false" required></label>
+      <label class="f">รหัสผ่าน (อย่างน้อย 6 ตัว)<input class="in" name="p" type="password" autocomplete="new-password" required></label>
+    </section>
+    <section class="card">
+      <h2>รหัสลงทะเบียนของโรงเรียน</h2>
+      <label class="f">ตั้งรหัส 4–8 หลัก<input class="in" name="code" inputmode="numeric" placeholder="เช่น 4821" required style="letter-spacing:.3em;font-size:20px"><small>ครูคนอื่นใช้ตอนลงทะเบียนครั้งแรก · เปลี่ยนได้ทีหลังที่ ⚙ ตั้งค่า</small></label>
+    </section>
+    <button class="btn pri big" id="go">เริ่มใช้ระบบ</button>
+  </form>`;
+  $("#f").onsubmit = async e => {
+    e.preventDefault();
+    const f = Object.fromEntries(new FormData(e.target)); const u = normUser(f.u);
+    if (!validUser(u)) return toast("ชื่อผู้ใช้ใช้ได้แค่ a-z 0-9 . _ - (3–30 ตัว)", true);
+    if (!/^\d{4,8}$/.test(f.code)) return toast("รหัสลงทะเบียนต้องเป็นตัวเลข 4–8 หลัก", true);
+    if (f.p.length < 6) return toast("รหัสผ่านต้องยาวอย่างน้อย 6 ตัว", true);
+    const b0 = $("#go"); b0.disabled = true; b0.textContent = "กำลังตั้งค่า…";
+    let cred;
+    try {
+      await setPersistence(auth, browserLocalPersistence);
+      cred = await createUserWithEmailAndPassword(auth, `${u}.${Date.now().toString(36)}@khp-care.app`, f.p);
+      const uid = cred.user.uid, tRef = doc(collection(db, "teachers"));
+      const b = writeBatch(db);
+      b.set(doc(db, "config", "bootstrap"), { uid, at: serverTimestamp() });
+      b.set(doc(db, "secret", "reg"), { code: f.code });
+      b.set(tRef, { name: f.name.trim(), position: f.pos.trim(), registered: true, uid });
+      b.set(doc(db, "users", uid), { teacherId: tRef.id, name: f.name.trim(), position: f.pos.trim(), username: u, role: "admin", status: "active", createdAt: serverTimestamp() });
+      b.set(doc(db, "usernames", u), { uid, email: cred.user.email });
+      await b.commit();
+      app.querySelector(".wrap").innerHTML = `<div class="card" style="text-align:center;align-items:center;padding:28px"><span style="font-size:44px">✅</span><h1>ตั้งค่าเรียบร้อย</h1><p>ชื่อผู้ใช้ของคุณ: <b>${esc(u)}</b> · รหัสลงทะเบียนโรงเรียน: <b>${esc(f.code)}</b></p><p class="muted">ขั้นต่อไป: ⚙ ตั้งค่า › อัปโหลดรายชื่อครู แล้วแจ้งรหัสลงทะเบียนให้ครู</p><a class="btn pri big" href="settings-accounts.html">ไปที่ ⚙ ตั้งค่า</a></div>`;
+    } catch (x) {
+      console.error(x); if (cred) await cred.user.delete().catch(() => {});
+      toast(errMsg(x), true); b0.disabled = false; b0.textContent = "เริ่มใช้ระบบ";
+    }
+  };
+}
+</script>
+</body>
+</html>

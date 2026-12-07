@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#4b2aa6">
+<title>ประวัติพฤติกรรมนักเรียน</title>
+<link rel="icon" href="assets/img/logo.png">
+<link rel="stylesheet" href="assets/css/app.css">
+<link rel="stylesheet" href="assets/css/paper.css">
+</head>
+<body>
+<div class="page" id="app"><p class="loading"><span class="spin"></span></p></div>
+<script type="module">
+import { db, boHeader, requireTeacher, toast, errMsg, esc, acad, MONTHS as TH_M, pad, url, icon, $, $$ } from "./assets/js/core.js";
+import { ptsOf, thDateS, thDateL, NOTE, SCHOOL } from "./assets/js/behavior.js";
+import { printHTML, pdfFromHTML, loadScript, saveBlob, busy, docBase, imgBytes, imgDataURL, safeName } from "./assets/js/docs.js";
+import { collection, getDocs, query, where, doc, deleteDoc } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+await requireTeacher({ admin: true });
+const NOW = acad();
+const cls = r => `ม.${r.level}/${r.room}`;
+const app = document.getElementById("app");
+const sel = (id, label, opts) => `<label class="f" style="min-width:150px;flex:1">${label}<select class="in" id="${id}">${opts}</select></label>`;
+app.innerHTML = boHeader("behavior") + `<main class="bo">
+  <div class="row"><h1 class="grow">ประวัติพฤติกรรมนักเรียน</h1><a class="btn pri" href="behavior-form.html">+ บันทึกใหม่</a></div>
+  <section class="card"><div class="row" style="align-items:flex-end">
+    ${sel("qYear", "ปีการศึกษา", "")}
+    ${sel("qTerm", "ภาคเรียน", '<option value="all">ทั้งปีการศึกษา</option><option value="1">ภาคเรียนที่ 1 (พ.ค.–ต.ค.)</option><option value="2">ภาคเรียนที่ 2 (พ.ย.–เม.ย.)</option>')}
+    ${sel("qMonth", "เดือน", "")}
+    ${sel("qType", "ประเภทการบันทึก", '<option value="all">ทั้งหมด</option><option value="bad">ความประพฤติไม่เหมาะสม</option><option value="good">ความประพฤติดี</option>')}
+    ${sel("qStage", "ช่วงชั้น", '<option value="all">ทั้งหมด</option><option value="lower">ม.ต้น (ม.1–ม.3)</option><option value="upper">ม.ปลาย (ม.4–ม.6)</option>')}
+    ${sel("qLevel", "ชั้น", "")}${sel("qRoom", "ห้อง", "")}
+    <label class="f" style="min-width:200px;flex:2">ค้นหา ชื่อ / รหัสนักเรียน<input class="in" id="qSearch" placeholder="พิมพ์เพื่อค้นหา"></label></div></section>
+  <div class="kpis" style="grid-template-columns:repeat(3,minmax(0,1fr))"><div class="kpi"><span>จำนวนการบันทึก</span><b id="stRec">0</b></div><div class="kpi"><span>จำนวนนักเรียน</span><b id="stStu">0</b></div><div class="kpi"><span>คะแนนที่ถูกตัด (จากแบบฟอร์มนี้)</span><b id="stPts">0</b></div></div>
+  <section class="card" style="flex-direction:row;flex-wrap:wrap;align-items:center;gap:10px"><b class="grow" style="color:var(--p)">ส่งออกรายงานตามตัวกรอง</b>
+    <label class="f" style="flex-direction:row;align-items:center;gap:8px">แยกหน้า<select class="in" id="qSplit" style="width:auto"><option value="none">ไม่แยก</option><option value="level">แยกตามชั้น</option><option value="room">แยกตามห้อง</option></select></label>
+    <button class="btn" id="sumPrint">${icon("print", 18)} พิมพ์</button><button class="btn" id="sumPdf">PDF</button><button class="btn" id="sumWord">Word</button><button class="btn gold" id="sumExcel">Excel</button></section>
+  <div class="tw"><table class="t" style="min-width:980px"><thead><tr><th>ที่</th><th>ชั้น</th><th>เลขที่</th><th>รหัส</th><th>ชื่อ-สกุล</th><th>ครั้ง</th><th>เรื่องที่บันทึก</th><th>คะแนนที่ถูกตัด</th></tr></thead><tbody id="sumBody"></tbody></table></div>
+  <div class="note warn small">${esc(NOTE)}</div>
+</main>`;
+const CACHE = {}; const OPEN = new Set(); let GROUPS = [];
+function monthsOf(year, term) { const ce = year - 543; const t1 = [5, 6, 7, 8, 9, 10].map(m => ({ y: ce, m })); const t2 = [{ y: ce, m: 11 }, { y: ce, m: 12 }, ...[1, 2, 3, 4].map(m => ({ y: ce + 1, m }))]; return term == 1 ? t1 : term == 2 ? t2 : [...t1, ...t2]; }
+async function loadYear(y, force) { if (CACHE[y] && !force) return; const s = await getDocs(query(collection(db, "behavior"), where("academicYear", "==", Number(y)))); CACHE[y] = s.docs.map(d => ({ id: d.id, ...d.data() })); }
+function fillYear() { const s = $("#qYear"), cur = s.value || NOW.year; const ys = new Set([NOW.year, NOW.year - 1, NOW.year - 2, ...Object.keys(CACHE).map(Number)]); s.innerHTML = [...ys].sort((a, b) => b - a).map(y => `<option>${y}</option>`).join(""); s.value = cur; }
+function fillOpts() {
+  const m = $("#qMonth"), cm = m.value; m.innerHTML = '<option value="all">ทุกเดือน</option>' + monthsOf(+$("#qYear").value, $("#qTerm").value).map(({ y, m }) => `<option value="${y}-${pad(m)}">${TH_M[m - 1]} ${y + 543}</option>`).join(""); m.value = [...m.options].some(o => o.value === cm) ? cm : "all";
+  const l = $("#qLevel"), cl = l.value, st = $("#qStage").value; const lv = st === "lower" ? [1, 2, 3] : st === "upper" ? [4, 5, 6] : [1, 2, 3, 4, 5, 6];
+  l.innerHTML = '<option value="all">ทุกชั้น</option>' + lv.map(x => `<option value="${x}">ม.${x}</option>`).join(""); l.value = [...l.options].some(o => o.value === cl) ? cl : "all";
+  const r = $("#qRoom"), cr = r.value;
+  if (l.value === "all") { r.innerHTML = '<option value="all">ทุกห้อง</option>'; r.disabled = true; }
+  else { r.disabled = false; r.innerHTML = '<option value="all">ทุกห้อง</option>' + Array.from({ length: 12 }, (_, i) => `<option value="${i + 1}">ม.${l.value}/${i + 1}</option>`).join(""); r.value = [...r.options].some(o => o.value === cr) ? cr : "all"; }
+}
+const F = () => ({ year: +$("#qYear").value, term: $("#qTerm").value, month: $("#qMonth").value, type: $("#qType").value, stage: $("#qStage").value, level: $("#qLevel").value, room: $("#qRoom").value, q: $("#qSearch").value.trim().toLowerCase() });
+const filt = f => (CACHE[f.year] || []).filter(r => (f.term === "all" || r.term == f.term) && (f.month === "all" || (r.date || "").startsWith(f.month)) && (f.type === "all" || r.conduct === f.type)
+  && (f.stage === "all" || (f.stage === "lower" ? r.level <= 3 : r.level >= 4)) && (f.level === "all" || r.level == f.level) && (f.room === "all" || r.room == f.room)
+  && (!f.q || (r.studentName || "").toLowerCase().includes(f.q) || String(r.studentId || "").includes(f.q)));
+function group(recs) {
+  const map = new Map();
+  for (const r of recs) { const k = r.studentId ? "id:" + r.studentId : "nm:" + r.studentName + "|" + cls(r); if (!map.has(k)) map.set(k, { key: k, records: [], points: 0 }); const g = map.get(k); g.records.push(r); g.points += ptsOf(r); }
+  const gs = [...map.values()];
+  for (const g of gs) { g.records.sort((a, b) => (a.date || "").localeCompare(b.date || "")); const l = g.records.at(-1); Object.assign(g, { studentId: l.studentId, name: l.studentName, level: +l.level, room: +l.room, number: l.number }); }
+  return gs.sort((a, b) => a.level - b.level || a.room - b.room || (Number(a.number) || 999) - (Number(b.number) || 999) || (a.name || "").localeCompare(b.name || "", "th"));
+}
+function label(f) {
+  const p = [f.term === "all" ? `ปีการศึกษา ${f.year}` : `ภาคเรียนที่ ${f.term} ปีการศึกษา ${f.year}`];
+  if (f.month !== "all") { const [y, m] = f.month.split("-").map(Number); p.push(`เดือน${TH_M[m - 1]} ${y + 543}`); }
+  if (f.level !== "all") p.push(f.room !== "all" ? `ชั้น ม.${f.level}/${f.room}` : `ชั้น ม.${f.level}`); else if (f.stage !== "all") p.push(f.stage === "lower" ? "ระดับมัธยมศึกษาตอนต้น" : "ระดับมัธยมศึกษาตอนปลาย"); else p.push("ทุกระดับชั้น");
+  if (f.type !== "all") p.push(f.type === "bad" ? "เฉพาะความประพฤติไม่เหมาะสม" : "เฉพาะความประพฤติดี");
+  if (f.q) p.push(`ค้นหา “${f.q}”`); return p.join(" · ");
+}
+function render() {
+  fillOpts(); const f = F(), recs = filt(f), gs = group(recs); GROUPS = gs;
+  $("#stRec").textContent = recs.length; $("#stStu").textContent = gs.length; $("#stPts").textContent = recs.reduce((s, r) => s + ptsOf(r), 0);
+  if (!gs.length) { $("#sumBody").innerHTML = '<tr><td colspan="8" class="muted">ไม่พบข้อมูลตามเงื่อนไขที่เลือก</td></tr>'; return; }
+  $("#sumBody").innerHTML = gs.map((g, i) => {
+    const open = OPEN.has(g.key);
+    const subj = g.records.map(r => `<div><span class="muted small">${thDateS(r.date)}</span> · ${esc(r.subject)}${r.conduct === "good" ? ' <span class="st ready" style="font-size:13px">ดี</span>' : ""}${ptsOf(r) ? ` <b style="color:#b42318">−${ptsOf(r)}</b>` : ""}</div>`).join("");
+    const det = open ? `<tr class="hl"><td colspan="8">${g.records.map(r => `<div class="row" style="padding:6px 0;border-bottom:1px dashed #e2dcea"><div class="grow"><b>${thDateL(r.date)}</b> — ${esc(r.subject)} <span class="st ${r.conduct === "good" ? "ready" : "fix"}" style="font-size:13px">${r.conduct === "good" ? "ประพฤติดี" : "ไม่เหมาะสม"}</span>${ptsOf(r) ? ` · ตัด ${ptsOf(r)} คะแนน` : ""}<br><span class="muted small">ภาคเรียนที่ ${r.term}/${r.academicYear}${r.createdBy ? " · ครูผู้บันทึก " + esc(r.createdBy) : ""}</span></div>
+      <a class="btn sm" href="behavior-doc.html?id=${r.id}&from=sum">ดู/พิมพ์แบบฟอร์ม</a><a class="btn sm" href="behavior-form.html?id=${r.id}">แก้ไข</a><button class="btn sm danger" data-del="${r.id}">ลบ</button></div>`).join("")}</td></tr>` : "";
+    return `<tr class="grp" data-key="${esc(g.key)}" style="cursor:pointer"><td>${i + 1}</td><td>ม.${g.level}/${g.room}</td><td>${esc(g.number)}</td><td>${esc(g.studentId)}</td><td><b>${esc(g.name)}</b> <span class="muted">${open ? "▲" : "▼"}</span></td><td><span class="chip" style="height:28px;padding:0 10px">${g.records.length}</span></td><td>${subj}</td><td style="color:#b42318;font-weight:700">${g.points ? "−" + g.points : "0"}</td></tr>${det}`;
+  }).join("");
+}
+async function refresh(force) { $("#sumBody").innerHTML = '<tr><td colspan="8" class="loading"><span class="spin"></span> กำลังโหลด…</td></tr>'; try { await loadYear($("#qYear").value, force); fillYear(); render(); } catch (x) { $("#sumBody").innerHTML = `<tr><td colspan="8">${esc(errMsg(x))}</td></tr>`; } }
+fillYear(); $("#qYear").value = NOW.year; $("#qTerm").value = String(NOW.term);
+$("#qYear").onchange = () => refresh(false);
+["qTerm", "qMonth", "qType", "qStage", "qLevel", "qRoom"].forEach(id => $("#" + id).onchange = render); $("#qSearch").oninput = render;
+$("#sumBody").onclick = async e => {
+  const b = e.target.closest("[data-del]");
+  if (b) { e.stopPropagation(); const r = Object.values(CACHE).flat().find(x => x.id === b.dataset.del); if (!confirm(`ลบบันทึกเรื่อง “${r.subject}” ของ ${r.studentName} วันที่ ${thDateL(r.date)} ? (กู้คืนไม่ได้)`)) return;
+    try { await deleteDoc(doc(db, "behavior", r.id)); for (const y in CACHE) CACHE[y] = CACHE[y].filter(x => x.id !== r.id); render(); toast("ลบเรียบร้อย"); } catch (x) { toast(errMsg(x), true); } return; }
+  if (e.target.closest("a")) return;
+  const tr = e.target.closest("tr.grp"); if (!tr) return; const k = tr.dataset.key; OPEN.has(k) ? OPEN.delete(k) : OPEN.add(k); render();
+};
+// ── ส่งออก ──
+function split(gs) { const mode = $("#qSplit").value; if (mode === "none") return [{ title: "", groups: gs }]; const m = new Map(); for (const g of gs) { const k = mode === "level" ? `ม.${g.level}` : `ม.${g.level}/${g.room}`; if (!m.has(k)) m.set(k, []); m.get(k).push(g); } return [...m].map(([k, v]) => ({ title: "ชั้น " + k, groups: v })); }
+const NB = " ";
+const subjText = r => `${thDateS(r.date).replace(/ /g, NB)} ${r.subject}${r.conduct === "good" ? " (ประพฤติดี)" : ""}${ptsOf(r) ? ` (ตัด${NB}${ptsOf(r)}${NB}คะแนน)` : ""}`;
+const stamp = () => { const d = new Date(); return `${d.getDate()} ${TH_M[d.getMonth()]} ${d.getFullYear() + 543} เวลา ${pad(d.getHours())}:${pad(d.getMinutes())} น.`; };
+function summaryHTML() {
+  const f = F();
+  const head = sub => `<div class="sum-head"><img src="${url("assets/img/logo.png")}" alt=""><div class="t1">สรุปการบันทึกพฤติกรรมนักเรียน</div><div class="t2">งานระบบดูแลช่วยเหลือนักเรียน ${SCHOOL}</div><div class="t3">${esc(label(f))}${sub ? " · <b>" + esc(sub) + "</b>" : ""}</div></div>`;
+  return `<div class="paper sum flow">${split(GROUPS).map((p, pi) => { const recs = p.groups.reduce((s, g) => s + g.records.length, 0), pts = p.groups.reduce((s, g) => s + g.points, 0);
+    return `<div class="${pi ? "pb" : ""}">${head(p.title)}<table class="st"><thead><tr><th style="width:7%">ที่</th><th style="width:9%">ชั้น</th><th style="width:7%">เลขที่</th><th style="width:11%">รหัสนักเรียน</th><th style="width:21%">ชื่อ-สกุล</th><th style="width:8%">จำนวน<br>ครั้ง</th><th>เรื่องที่บันทึก</th><th style="width:9%">คะแนน<br>ที่ถูกตัด</th></tr></thead>
+      <tbody>${p.groups.map((g, i) => `<tr><td class="c">${i + 1}</td><td class="c">ม.${g.level}/${g.room}</td><td class="c">${esc(g.number)}</td><td class="c">${esc(g.studentId)}</td><td>${esc(g.name)}</td><td class="c">${g.records.length}</td><td>${g.records.map(r => esc(subjText(r))).join("<br>")}</td><td class="c">${g.points}</td></tr>`).join("")}</tbody></table>
+      <div class="sum-total">รวม ${p.groups.length} คน · ${recs} ครั้ง · คะแนนที่ถูกตัดรวม ${pts} คะแนน</div><div class="sum-note">${esc(NOTE)}</div><div class="sum-foot">พิมพ์เมื่อ ${stamp()}</div></div>`; }).join("")}</div>`;
+}
+const fname = () => { const f = F(); return safeName(`สรุปพฤติกรรมนักเรียน_${f.term === "all" ? "" : "ภาค" + f.term + "_"}${f.year}${f.level !== "all" ? "_ม" + f.level + (f.room !== "all" ? "-" + f.room : "") : f.stage !== "all" ? (f.stage === "lower" ? "_ม.ต้น" : "_ม.ปลาย") : ""}${f.month !== "all" ? "_" + f.month : ""}`); };
+const need = () => { if (!GROUPS.length) { toast("ไม่มีข้อมูลตามเงื่อนไขที่เลือก", true); return false; } return true; };
+$("#sumPrint").onclick = () => need() && printHTML(summaryHTML(), "sum");
+$("#sumPdf").onclick = () => need() && pdfFromHTML(summaryHTML(), fname() + ".pdf", "sum");
+$("#sumWord").onclick = async () => { if (!need()) return; busy(true, "กำลังสร้างไฟล์ Word...");
+  try { await loadScript("docx"); const D = window.docx; const { Paragraph, TextRun, ImageRun, Table, TableRow, TableCell, WidthType, BorderStyle, AlignmentType, ShadingType, VerticalAlign } = D;
+    const f = F(), W = 11906 - 2268, cols = [550, 850, 650, 1250, 2100, 900, 2338, 1000], logo = await imgBytes("logo.png");
+    const T = (t, o = {}) => new TextRun({ text: String(t), ...o });
+    const C = (ps, w, o = {}) => new TableCell({ children: ps, width: { size: w, type: WidthType.DXA }, margins: { top: 30, bottom: 30, left: 70, right: 70 }, verticalAlign: VerticalAlign.TOP, ...o });
+    const tp = (t, o = {}) => new Paragraph({ alignment: o.align || AlignmentType.LEFT, children: [T(t, { size: 28, bold: !!o.bold })] });
+    const heads = [["ที่"], ["ชั้น"], ["เลขที่"], ["รหัส", "นักเรียน"], ["ชื่อ-สกุล"], ["จำนวน", "ครั้ง"], ["เรื่องที่บันทึก"], ["คะแนน", "ที่ถูกตัด"]];
+    const sections = split(GROUPS).map(p => { const recs = p.groups.reduce((s, g) => s + g.records.length, 0), pts = p.groups.reduce((s, g) => s + g.points, 0);
+      const rows = [new TableRow({ tableHeader: true, children: heads.map((h, i) => C(h.map(t => tp(t, { bold: true, align: AlignmentType.CENTER })), cols[i], { shading: { type: ShadingType.CLEAR, color: "auto", fill: "ECE6F4" }, verticalAlign: VerticalAlign.CENTER })) }),
+        ...p.groups.map((g, i) => new TableRow({ cantSplit: true, children: [C([tp(i + 1, { align: AlignmentType.CENTER })], cols[0]), C([tp(`ม.${g.level}/${g.room}`, { align: AlignmentType.CENTER })], cols[1]), C([tp(g.number ?? "", { align: AlignmentType.CENTER })], cols[2]), C([tp(g.studentId || "", { align: AlignmentType.CENTER })], cols[3]), C([tp(g.name || "")], cols[4]), C([tp(g.records.length, { align: AlignmentType.CENTER })], cols[5]), C(g.records.map(r => tp(subjText(r))), cols[6]), C([tp(g.points, { align: AlignmentType.CENTER })], cols[7])] }))];
+      return { properties: { page: { size: { width: 11906, height: 16838 }, margin: { top: 794, bottom: 794, left: 1134, right: 1134 } } }, children: [
+        new Paragraph({ alignment: AlignmentType.CENTER, spacing: { line: 240, lineRule: D.LineRuleType.AUTO }, children: [new ImageRun({ data: logo, transformation: { width: 78, height: 92 } })] }),
+        new Paragraph({ alignment: AlignmentType.CENTER, children: [T("สรุปการบันทึกพฤติกรรมนักเรียน", { bold: true, size: 36 })] }),
+        new Paragraph({ alignment: AlignmentType.CENTER, children: [T("งานระบบดูแลช่วยเหลือนักเรียน " + SCHOOL, { bold: true })] }),
+        new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 120 }, children: [T(label(f) + (p.title ? " · " + p.title : ""), { size: 30 })] }),
+        new Table({ width: { size: W, type: WidthType.DXA }, columnWidths: cols, rows }),
+        new Paragraph({ spacing: { before: 120 }, children: [T(`รวม ${p.groups.length} คน · ${recs} ครั้ง · คะแนนที่ถูกตัดรวม ${pts} คะแนน`, { bold: true, size: 30 })] }),
+        new Paragraph({ spacing: { before: 80 }, children: [T(NOTE, { size: 28 })] }),
+        new Paragraph({ alignment: AlignmentType.RIGHT, spacing: { before: 80 }, children: [T("พิมพ์เมื่อ " + stamp(), { size: 24, color: "666666" })] })] }; });
+    saveBlob(await D.Packer.toBlob(new D.Document({ ...docBase(D), sections })), fname() + ".docx");
+  } catch (x) { console.error(x); toast("สร้างไฟล์ Word ไม่สำเร็จ", true); } finally { busy(false); } };
+$("#sumExcel").onclick = async () => { if (!need()) return; busy(true, "กำลังสร้างไฟล์ Excel...");
+  try { await loadScript("exceljs"); const XL = window.ExcelJS, f = F(), wb = new XL.Workbook(); const FONT = { name: "TH Sarabun New", size: 15 };
+    const border = { top: { style: "thin" }, left: { style: "thin" }, bottom: { style: "thin" }, right: { style: "thin" } };
+    const logoId = wb.addImage({ base64: await imgDataURL("logo.png"), extension: "png" }); const used = new Set();
+    const sn = t => { let n = (t || "สรุป").replace(/[\\/*?:\[\]]/g, "-").slice(0, 28), k = n, i = 2; while (used.has(k)) k = n + " " + i++; used.add(k); return k; };
+    for (const p of split(GROUPS)) {
+      const ws = wb.addWorksheet(sn(p.title.replace("ชั้น ", "")), { pageSetup: { paperSize: 9, orientation: "portrait", fitToPage: true, fitToWidth: 1, fitToHeight: 0 } });
+      ws.columns = [6, 9, 7, 13, 26, 9, 48, 11].map(w => ({ width: w }));
+      ws.addImage(logoId, { tl: { col: .15, row: .1 }, ext: { width: 58, height: 68 } });
+      [["สรุปการบันทึกพฤติกรรมนักเรียน", 18, true], ["งานระบบดูแลช่วยเหลือนักเรียน " + SCHOOL, 16, true], [label(f) + (p.title ? " · " + p.title : ""), 15, false]].forEach(([t, sz, b], i) => { const r = ws.getRow(i + 1); ws.mergeCells(i + 1, 2, i + 1, 8); r.getCell(2).value = t; r.getCell(2).font = { ...FONT, size: sz, bold: b }; r.getCell(2).alignment = { horizontal: "center" }; r.height = 24; });
+      ws.addRow([]); const hr = ws.addRow(["ที่", "ชั้น", "เลขที่", "รหัสนักเรียน", "ชื่อ-สกุล", "จำนวน\nครั้ง", "เรื่องที่บันทึก", "คะแนน\nที่ถูกตัด"]); hr.height = 40;
+      hr.eachCell(c => { c.font = { ...FONT, bold: true }; c.border = border; c.alignment = { horizontal: "center", vertical: "middle", wrapText: true }; c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFECE6F4" } }; });
+      p.groups.forEach((g, i) => { const r = ws.addRow([i + 1, `ม.${g.level}/${g.room}`, g.number === "" ? "" : Number(g.number), g.studentId, g.name, g.records.length, g.records.map(subjText).join("\n"), g.points]);
+        r.eachCell({ includeEmpty: true }, (c, n) => { c.font = FONT; c.border = border; c.alignment = { vertical: "top", wrapText: true, horizontal: [5, 7].includes(n) ? "left" : "center" }; }); r.height = Math.max(22, 21 * g.records.length); });
+      const nr = ws.addRow([NOTE]); ws.mergeCells(nr.number, 1, nr.number, 8); nr.getCell(1).font = { ...FONT, size: 14, italic: true }; nr.getCell(1).alignment = { wrapText: true }; nr.height = 44;
+    }
+    saveBlob(new Blob([await wb.xlsx.writeBuffer()], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), fname() + ".xlsx");
+  } catch (x) { console.error(x); toast("สร้างไฟล์ Excel ไม่สำเร็จ", true); } finally { busy(false); } };
+refresh(true);
+</script>
+</body>
+</html>

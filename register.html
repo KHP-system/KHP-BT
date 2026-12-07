@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#4b2aa6">
+<title>ลงทะเบียนครู / ตั้งรหัสใหม่</title>
+<link rel="icon" href="assets/img/logo.png">
+<link rel="stylesheet" href="assets/css/app.css">
+</head>
+<body>
+<div class="page" id="app"></div>
+<script type="module">
+import { db, auth, cHeader, toast, errMsg, esc, normUser, validUser, url, $, $$ } from "./assets/js/core.js";
+import { collection, getDocs, getDoc, doc, writeBatch, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { createUserWithEmailAndPassword, setPersistence, browserLocalPersistence } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+
+const app = document.getElementById("app");
+app.innerHTML = cHeader("ลงทะเบียนครูครั้งแรก / ตั้งรหัสใหม่") + `<div class="wrap" style="padding-top:18px"><div class="row" id="steps" style="flex-wrap:nowrap;gap:6px"></div><div id="body"><p class="loading"><span class="spin"></span></p></div></div>`;
+let teachers = [], pick = null, code = "", step = 1;
+const STEP = ["ชื่อครู", "ตั้งรหัส", "เสร็จ"];
+function steps() {
+  $("#steps").innerHTML = STEP.map((l, i) => {
+    const n = i + 1, st = n === step ? "background:#4b2aa6;color:#fff" : n < step ? "background:#e6f4ec;color:#167a4a" : "background:#eeecf1;color:#8a8494";
+    return `<span style="flex:1;text-align:center;border-radius:999px;padding:4px 0;font-size:15px;font-weight:700;${st}">${n < step ? "✓ " : n + ". "}${l}</span>`;
+  }).join("");
+}
+function s1() {
+  step = 1; steps();
+  $("#body").innerHTML = `<section class="card">
+    <b style="font-size:19px;color:var(--p)">1 · คุณคือครูคนไหน</b>
+    <label class="f">พิมพ์ชื่อ แล้วแตะชื่อตัวเอง<input class="in" id="q" placeholder="เช่น สมศรี" autocomplete="off"></label>
+    <div id="names" style="border:1px solid #e2dcea;border-radius:12px;overflow:hidden;max-height:300px;overflow-y:auto"></div>
+    <label class="f">รหัสลงทะเบียน หรือ รหัสรีเซ็ต (ได้จากครูระบบดูแล)<input class="in" id="code" inputmode="numeric" autocomplete="off" style="letter-spacing:.3em;text-align:center;font-size:20px" value="${esc(code)}">
+      <small>รหัสลงทะเบียนกันนักเรียนสมัครเป็นครู · ถ้าลืมรหัสผ่าน ใช้รหัสรีเซ็ต 6 หลักที่ครูระบบดูแลให้</small></label>
+    <button class="btn pri big" id="nx">ถัดไป</button></section>`;
+  const draw = () => {
+    const q = $("#q").value.trim();
+    const list = teachers.filter(t => !q || t.name.includes(q)).slice(0, 40);
+    $("#names").innerHTML = list.length ? list.map(t => {
+      const on = pick?.id === t.id;
+      const st = t.registered ? "background:#fff;color:#a39cae;cursor:not-allowed" : on ? "background:#4b2aa6;color:#fff;font-weight:700" : "background:#fff;color:#1e1a29";
+      return `<button type="button" data-id="${t.id}" ${t.registered ? "disabled" : ""} style="display:block;width:100%;text-align:left;padding:12px 14px;border:0;border-bottom:1px solid #f0ebf6;font-size:18px;cursor:pointer;${st}">${esc(t.name)}${t.registered ? " (ลงทะเบียนแล้ว)" : ""}${t.position ? `<span style="font-size:14px;opacity:.75"> · ${esc(t.position)}</span>` : ""}</button>`;
+    }).join("") : `<p class="muted" style="padding:12px;margin:0">ไม่พบชื่อนี้ในรายชื่อครู ติดต่อครูระบบดูแลให้เพิ่มชื่อ</p>`;
+    $$("#names button").forEach(b => b.onclick = () => { pick = teachers.find(t => t.id === b.dataset.id); draw(); });
+  };
+  $("#q").oninput = draw; draw();
+  $("#nx").onclick = () => {
+    code = $("#code").value.replace(/\s/g, "");
+    if (!pick) return toast("แตะเลือกชื่อของตัวเองก่อน", true);
+    if (!code) return toast("ใส่รหัสลงทะเบียนหรือรหัสรีเซ็ต", true);
+    s2();
+  };
+}
+function s2() {
+  step = 2; steps();
+  $("#body").innerHTML = `<form class="card" id="f2">
+    <b style="font-size:19px;color:var(--p)">2 · ตั้งชื่อผู้ใช้และรหัสผ่านของตัวเอง</b>
+    <span class="muted">${esc(pick.name)}${pick.position ? " · " + esc(pick.position) : ""}</span>
+    <label class="f">ชื่อผู้ใช้ (ภาษาอังกฤษหรือตัวเลข)<input class="in" id="u" autocapitalize="none" spellcheck="false" autocomplete="username">
+      <small>จำง่าย ๆ เช่น ชื่อเล่นภาษาอังกฤษ หรือเบอร์โทรศัพท์ของตัวเอง (3–30 ตัว ใช้ a-z 0-9 . _ -)</small></label>
+    <label class="f">รหัสผ่าน (อย่างน้อย 6 ตัว)<input class="in" id="p1" type="password" autocomplete="new-password"></label>
+    <label class="f">พิมพ์รหัสผ่านอีกครั้ง<input class="in" id="p2" type="password" autocomplete="new-password"></label>
+    <span id="chk" class="small"></span>
+    <button class="btn pri big" id="mk">สร้างบัญชี</button>
+    <button type="button" class="btn" id="bk">← ย้อนกลับ</button></form>`;
+  $("#bk").onclick = s1;
+  let t;
+  const check = async () => {
+    const u = normUser($("#u").value), a = $("#p1").value, b = $("#p2").value, out = [];
+    let ok = true;
+    if (u) {
+      if (!validUser(u)) { out.push("✗ ชื่อผู้ใช้ใช้ได้แค่ a-z 0-9 . _ - (3–30 ตัว)"); ok = false; }
+      else { const s = await getDoc(doc(db, "usernames", u)).catch(() => null); if (s?.exists()) { out.push("✗ ชื่อผู้ใช้นี้มีคนใช้แล้ว"); ok = false; } else out.push("✓ ชื่อผู้ใช้นี้ว่าง"); }
+    } else ok = false;
+    if (a && a.length < 6) { out.push("✗ รหัสผ่านสั้นเกินไป"); ok = false; }
+    if (a && b) { if (a === b) out.push("✓ รหัสผ่านตรงกัน"); else { out.push("✗ รหัสผ่านไม่ตรงกัน"); ok = false; } } else ok = false;
+    $("#chk").innerHTML = out.map(x => `<span style="color:${x[0] === "✓" ? "#167a4a" : "#b42318"};margin-right:10px">${x}</span>`).join("");
+    return ok;
+  };
+  $$("#f2 input").forEach(i => i.oninput = () => { clearTimeout(t); t = setTimeout(check, 300); });
+  $("#f2").onsubmit = async e => {
+    e.preventDefault();
+    if (!(await check())) return toast("ตรวจชื่อผู้ใช้และรหัสผ่านอีกครั้ง", true);
+    const btn = $("#mk"); btn.disabled = true; btn.textContent = "กำลังสร้างบัญชี…";
+    const u = normUser($("#u").value);
+    const email = `${u}.${Date.now().toString(36)}@khp-care.app`;
+    let cred;
+    try {
+      await setPersistence(auth, browserLocalPersistence);
+      cred = await createUserWithEmailAndPassword(auth, email, $("#p1").value);
+      const uid = cred.user.uid;
+      const save = role => {
+        const b = writeBatch(db);
+        b.set(doc(db, "users", uid), { teacherId: pick.id, name: pick.name, position: pick.position || "", username: u, role, status: "active", code, createdAt: serverTimestamp() });
+        b.set(doc(db, "usernames", u), { uid, email });
+        b.update(doc(db, "teachers", pick.id), { registered: true, uid });
+        b.delete(doc(db, "resets", pick.id));
+        return b.commit();
+      };
+      try { await save("teacher"); } catch (x) { if (!String(x.code).includes("permission")) throw x; await save("admin"); }
+      s3(u);
+    } catch (x) {
+      console.error(x);
+      if (cred) await cred.user.delete().catch(() => {});
+      toast(String(x.code).includes("permission") ? "รหัสลงทะเบียน/รหัสรีเซ็ตไม่ถูกต้อง หรือชื่อนี้ลงทะเบียนไปแล้ว" : errMsg(x), true);
+      btn.disabled = false; btn.textContent = "สร้างบัญชี";
+    }
+  };
+}
+function s3(u) {
+  step = 3; steps();
+  $("#body").innerHTML = `<section class="card" style="align-items:center;text-align:center;gap:8px;padding:28px 16px">
+    <span style="font-size:44px">✅</span><b style="font-size:22px">สร้างบัญชีเรียบร้อย</b>
+    <span>ชื่อผู้ใช้ของคุณคือ <b>${esc(u)}</b><br>แนะนำให้แคปหน้าจอนี้เก็บไว้</span>
+    <a class="btn pri big mi" href="teacher.html" style="margin-top:8px">เข้าหน้าครู ›</a></section>`;
+}
+getDocs(collection(db, "teachers")).then(s => {
+  teachers = s.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => a.name.localeCompare(b.name, "th"));
+  s1();
+}).catch(e => $("#body").innerHTML = `<p class="note bad">${esc(errMsg(e))}</p>`);
+</script>
+</body>
+</html>

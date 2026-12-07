@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#4b2aa6">
+<title>ติดตามการส่งโฮมรูม</title>
+<link rel="icon" href="assets/img/logo.png">
+<link rel="stylesheet" href="assets/css/app.css">
+</head>
+<body>
+<div class="page" id="app"><p class="loading"><span class="spin"></span></p></div>
+<script type="module">
+import { db, boHeader, requireTeacher, toast, esc, acad, isoDate, thDate, yearConfig, advisorsOf, mondayOf, $, $$ } from "./assets/js/core.js";
+import { hrSettings, termRange, weeksIn, weekLabel, monthName, PER_WEEK } from "./assets/js/homeroom.js";
+import { excelReport } from "./assets/js/docs.js";
+import { collection, getDocs, query, where } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+await requireTeacher({ admin: true });
+const [cfg, S] = await Promise.all([yearConfig(), hrSettings()]);
+const now = acad(); let Y = cfg.current, T = Y === now.year ? now.term : 1, lvF = "all", view = "week", sel = null;
+let DOCS = {}, ADV = {};
+const TODAY = isoDate(), THIS_MON = mondayOf(TODAY);
+const app = document.getElementById("app");
+app.innerHTML = boHeader("homeroom", "สำหรับครูงานระบบ · โฮมรูม") + `<main class="bo">
+  <div class="row"><h1 class="grow">ติดตามการส่งโฮมรูม</h1>
+    <a class="btn sm" href="settings-advisors.html">👩‍🏫 ครูที่ปรึกษา</a><a class="btn sm" href="hr-settings.html">⚙ ตั้งค่าโฮมรูม</a><a class="btn sm" href="hr-print.html">พิมพ์รายงาน</a><button class="btn sm" id="xl">Excel</button></div>
+  <div class="row">
+    <label class="f" style="flex-direction:row;align-items:center;gap:6px">ปีการศึกษา<select class="in" id="yr" style="width:auto">${[cfg.current, cfg.current - 1, cfg.current - 2].map(y => `<option>${y}</option>`).join("")}</select></label>
+    <label class="f" style="flex-direction:row;align-items:center;gap:6px">ภาคเรียน<select class="in" id="tm" style="width:auto"><option value="1">1</option><option value="2">2</option></select></label>
+    <label class="f" style="flex-direction:row;align-items:center;gap:6px">ระดับ<select class="in" id="lv" style="width:auto"><option value="all">ทุกชั้น</option><option value="low">ม.ต้น</option><option value="high">ม.ปลาย</option>${[1, 2, 3, 4, 5, 6].map(l => `<option value="${l}">ม.${l}</option>`).join("")}</select></label>
+    <div class="chips" role="group" id="vw"></div></div>
+  <div class="kpis" id="kpi" style="grid-template-columns:repeat(auto-fit,minmax(160px,1fr))"></div>
+  <div id="warn"></div>
+  <div class="side" style="display:flex;gap:16px;align-items:flex-start"><section class="card grow" style="min-width:0;flex:1"><h2 id="vt"></h2>
+    <div class="row small"><span class="st ready">✓ ส่งแล้ว</span><span class="st fix">✗ ไม่ได้ส่ง</span><span class="st wait">สัปดาห์นี้ (ยังส่งได้)</span><span class="muted">ตัวเลข = จำนวนครั้ง</span></div>
+    <div class="tw" id="grid"></div></section>
+  <aside class="card" id="aside" style="width:340px;flex:none;position:sticky;top:12px;max-height:85vh;overflow:auto"><p class="muted">กดช่องในตาราง หรือชื่อห้อง เพื่อดูบันทึก</p></aside></div>
+</main>`;
+$("#tm").value = T;
+const levelsOf = () => lvF === "all" ? [1, 2, 3, 4, 5, 6] : lvF === "low" ? [1, 2, 3] : lvF === "high" ? [4, 5, 6] : [+lvF];
+const roomsOf = ls => ls.flatMap(l => Array.from({ length: cfg.rooms[l] || 0 }, (_, i) => `${l}-${i + 1}`));
+const ent = (k, t = T) => DOCS[`${t}-${k}`]?.entries || [];
+const inR = (e, a, b) => e.date >= a && e.date <= b;
+async function load() {
+  $("#grid").innerHTML = '<p class="loading"><span class="spin"></span></p>';
+  const [s, adv] = await Promise.all([getDocs(query(collection(db, "homeroom"), where("year", "==", Y))).catch(() => null), advisorsOf(Y)]);
+  DOCS = {}; s?.docs.forEach(d => { const x = d.data(); DOCS[`${x.term}-${x.level}-${x.room}`] = x; }); ADV = adv; draw();
+}
+function stats(k, weeks) { // weeks ที่ถึงกำหนดแล้ว
+  const due = weeks.filter(w => w.mon < THIS_MON), E = ent(k);
+  const sent = due.filter(w => E.filter(e => inR(e, w.mon, w.fri)).length >= S.perWeek).length;
+  return { due: due.length, sent, miss: due.length - sent, pct: due.length ? Math.round(sent / due.length * 100) : null };
+}
+function draw() {
+  const R = termRange(S, Y, T), W = weeksIn(R.start, R.end), rooms = roomsOf(levelsOf());
+  const cntW = (k, w) => ent(k).filter(e => inR(e, w.mon, w.fri)).length;
+  // KPI
+  const curW = W.find(w => w.mon === THIS_MON);
+  const thisSent = curW ? rooms.filter(k => cntW(k, curW) >= S.perWeek).length : null;
+  const pctOf = ks => { let d = 0, s = 0; ks.forEach(k => { const x = stats(k, W); d += x.due; s += x.sent; }); return d ? Math.round(s / d * 100) : null; };
+  const lowK = roomsOf([1, 2, 3]), highK = roomsOf([4, 5, 6]);
+  const noAdv = roomsOf([1, 2, 3, 4, 5, 6]).filter(k => !(ADV[k] || []).length);
+  const P = v => v == null ? "–" : v + "%";
+  $("#kpi").innerHTML = [
+    ["ส่งสัปดาห์นี้", curW ? `${thisSent}/${rooms.length}` : "–", curW ? `สัปดาห์ที่ ${curW.i} · ${weekLabel(curW)}` : "ไม่อยู่ในภาคเรียน"],
+    ["ส่งครบตามเกณฑ์ (ทั้งภาค)", P(pctOf(rooms)), PER_WEEK[S.perWeek]],
+    ["ม.ต้น", P(pctOf(lowK)), `${lowK.length} ห้อง`], ["ม.ปลาย", P(pctOf(highK)), `${highK.length} ห้อง`],
+    ["บันทึกทั้งหมด", rooms.reduce((t, k) => t + ent(k).length, 0), `ภาคเรียนที่ ${T}/${Y}`]
+  ].map(([a, b, c]) => `<div class="kpi"><span>${a}</span><b>${b}</b><small>${c}</small></div>`).join("");
+  const miss = curW ? rooms.filter(k => cntW(k, curW) < S.perWeek) : [];
+  $("#warn").innerHTML = (noAdv.length ? `<a class="note warn" href="settings-advisors.html" style="display:block;text-decoration:none">ห้องที่ยังไม่มีชื่อครูที่ปรึกษา: ${noAdv.map(k => "ม." + k.replace("-", "/")).join(", ")} · ไปใส่ชื่อ →</a>` : "")
+    + (curW && miss.length ? `<div class="card" style="gap:6px"><b>ยังไม่ส่งสัปดาห์นี้ (${miss.length} ห้อง)</b><div class="chips">${miss.map(k => `<button class="chip ms" data-k="${k}">ม.${k.replace("-", "/")}</button>`).join("")}</div></div>` : "");
+  $$(".ms").forEach(b => b.onclick = () => showRoom(b.dataset.k, curW.mon, curW.fri, `สัปดาห์ที่ ${curW.i}`));
+  // views
+  $("#vw").innerHTML = [["week", "รายสัปดาห์"], ["month", "รายเดือน"], ["year", "ทั้งปี"]].map(([v, l]) => `<button class="chip" aria-pressed="${v === view}" data-v="${v}">${l}</button>`).join("");
+  $$("#vw .chip").forEach(b => b.onclick = () => { view = b.dataset.v; draw(); });
+  let cols;
+  if (view === "week") cols = W.map(w => ({ label: `ส.${w.i}`, sub: weekLabel(w), a: w.mon, b: w.fri, weeks: [w] }));
+  else if (view === "month") { const ms = [...new Set(W.map(w => w.month))]; cols = ms.map(m => { const ws = W.filter(w => w.month === m); return { label: monthName(m).slice(0, 3) + ".", sub: `${ws.length} สัปดาห์`, a: ws[0].mon, b: ws.at(-1).fri, weeks: ws }; }); }
+  else cols = [1, 2].map(t => { const r = termRange(S, Y, t), ws = weeksIn(r.start, r.end); return { label: `ภาค ${t}`, sub: `${ws.length} สัปดาห์`, a: r.start, b: r.end, weeks: ws, t }; });
+  $("#vt").textContent = view === "year" ? `ทั้งปีการศึกษา ${Y}` : `ภาคเรียนที่ ${T}/${Y} · ${view === "week" ? "รายสัปดาห์" : "รายเดือน"}`;
+  const cell = (k, c) => {
+    const t = c.t || T, E = (DOCS[`${t}-${k}`]?.entries || []);
+    if (c.weeks.length === 1 && view === "week") {
+      const w = c.weeks[0], n = E.filter(e => inR(e, w.mon, w.fri)).length;
+      if (w.mon > THIS_MON) return `<td></td>`;
+      const ok = n >= S.perWeek, cur = w.mon === THIS_MON;
+      return `<td class="c"><button class="st ${ok ? "ready" : cur ? "wait" : "fix"} cl" data-k="${k}" data-a="${w.mon}" data-b="${w.fri}" data-t="${t}" data-l="สัปดาห์ที่ ${w.i}" title="${weekLabel(w)} · ${n} ครั้ง" style="border:0;cursor:pointer;min-width:38px;justify-content:center">${ok ? "✓" : cur ? "…" : "✗"}${n > 1 ? n : ""}</button></td>`;
+    }
+    const due = c.weeks.filter(w => w.mon < THIS_MON); if (!due.length && c.weeks[0].mon > THIS_MON) return `<td></td>`;
+    const s = due.filter(w => E.filter(e => inR(e, w.mon, w.fri)).length >= S.perWeek).length, n = E.filter(e => inR(e, c.a, c.b)).length;
+    const cls = !due.length ? "wait" : s === due.length ? "ready" : s === 0 ? "fix" : "wait";
+    return `<td class="c"><button class="st ${cls} cl" data-k="${k}" data-a="${c.a}" data-b="${c.b}" data-t="${t}" data-l="${c.label}" title="ส่ง ${s}/${due.length} สัปดาห์ · ${n} ครั้ง" style="border:0;cursor:pointer;justify-content:center">${s}/${due.length}</button></td>`;
+  };
+  const pctRow = k => { if (view === "year") { let d = 0, s = 0; [1, 2].forEach(t => { const r = termRange(S, Y, t), ws = weeksIn(r.start, r.end).filter(w => w.mon < THIS_MON), E = DOCS[`${t}-${k}`]?.entries || []; d += ws.length; s += ws.filter(w => E.filter(e => inR(e, w.mon, w.fri)).length >= S.perWeek).length; }); return d ? Math.round(s / d * 100) + "%" : "–"; } const x = stats(k, W); return x.pct == null ? "–" : x.pct + "%"; };
+  $("#grid").innerHTML = `<table class="t" style="min-width:${Math.max(520, 140 + cols.length * 58)}px"><thead><tr><th style="position:sticky;left:0;background:#f6f2fc;z-index:1">ห้อง</th>${cols.map(c => `<th class="c" style="font-size:13px;line-height:1.2">${c.label}<br><span class="muted" style="font-weight:400">${c.sub}</span></th>`).join("")}<th>ส่งครบ</th></tr></thead>
+    <tbody>${rooms.map(k => `<tr><td style="position:sticky;left:0;background:#fff;white-space:nowrap"><button class="btn sm rn" data-k="${k}" style="min-width:64px">${k.replace("-", "/")}</button>${(ADV[k] || []).length ? "" : ' <span title="ยังไม่มีครูที่ปรึกษา">⚠️</span>'}</td>${cols.map(c => cell(k, c)).join("")}<td class="c"><b>${pctRow(k)}</b></td></tr>`).join("")}</tbody></table>`;
+  $$(".cl").forEach(b => b.onclick = () => showRoom(b.dataset.k, b.dataset.a, b.dataset.b, b.dataset.l, +b.dataset.t));
+  $$(".rn").forEach(b => b.onclick = () => showRoom(b.dataset.k, view === "year" ? termRange(S, Y, 1).start : R.start, view === "year" ? termRange(S, Y, 2).end : R.end, view === "year" ? `ปีการศึกษา ${Y}` : `ภาคเรียนที่ ${T}/${Y}`, view === "year" ? 0 : T));
+  if (sel) showRoom(...sel);
+}
+function showRoom(k, a, b, label, t = T) {
+  sel = [k, a, b, label, t];
+  const E = (t ? (DOCS[`${t}-${k}`]?.entries || []) : [...(DOCS[`1-${k}`]?.entries || []), ...(DOCS[`2-${k}`]?.entries || [])]).filter(e => inR(e, a, b)).sort((x, y) => y.date.localeCompare(x.date));
+  $("#aside").innerHTML = `<div><b style="font-size:20px">ม.${k.replace("-", "/")}</b><div class="muted small">${label} · ${(ADV[k] || []).join(", ") || "ยังไม่มีครูที่ปรึกษา"}</div></div>
+    ${E.length ? E.map(e => `<article style="border-top:1px solid #eee;padding-top:8px;display:flex;flex-direction:column;gap:2px"><b>${thDate(e.date + "T00:00:00", { day: true })} · <span class="muted" style="font-weight:400">${esc(e.by)}</span></b><span class="muted small">เรื่อง / กิจกรรม</span><span>${esc(e.topic)}</span><span class="muted small">ผลที่ได้</span><span>${esc(e.result)}</span></article>`).join("") : '<p class="muted">ยังไม่มีบันทึกโฮมรูมในช่วงนี้</p>'}`;
+  if (innerWidth < 1100) $("#aside").scrollIntoView({ behavior: "smooth" });
+}
+$("#yr").onchange = e => { Y = +e.target.value; sel = null; load(); };
+$("#tm").onchange = e => { T = +e.target.value; sel = null; draw(); };
+$("#lv").onchange = e => { lvF = e.target.value; draw(); };
+$("#xl").onclick = () => {
+  const R = termRange(S, Y, T), W = weeksIn(R.start, R.end), rooms = roomsOf(levelsOf());
+  const rows = rooms.map(k => { const E = ent(k), x = stats(k, W); return [`ม.${k.replace("-", "/")}`, (ADV[k] || []).join(", "), ...W.map(w => w.mon > THIS_MON ? "" : E.filter(e => inR(e, w.mon, w.fri)).length), x.sent, x.miss, x.pct == null ? "" : x.pct + "%"]; });
+  excelReport({ title: `การส่งบันทึกโฮมรูม ภาคเรียนที่ ${T}/${Y}`, lines: [`โรงเรียนคลองหาดพิทยาคม · เกณฑ์ ${PER_WEEK[S.perWeek]} · ข้อมูล ณ ${thDate(new Date())}`], header: ["ห้อง", "ครูที่ปรึกษา", ...W.map(w => `ส.${w.i}\n${weekLabel(w)}`), "ส่งแล้ว", "ไม่ได้ส่ง", "ร้อยละ"], rows, widths: [9, 34, ...W.map(() => 8), 9, 9, 9], filename: `โฮมรูม-${T}-${Y}.xlsx`, sheet: `ภาค${T}-${Y}`, landscape: true });
+};
+load();
+</script>
+</body>
+</html>

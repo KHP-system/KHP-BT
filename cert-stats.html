@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#4b2aa6">
+<title>สถิติคำร้องขอใบรับรอง</title>
+<link rel="icon" href="assets/img/logo.png">
+<link rel="stylesheet" href="assets/css/app.css">
+</head>
+<body>
+<div class="page" id="app"><p class="loading"><span class="spin"></span></p></div>
+<script type="module">
+import { db, boHeader, requireTeacher, toast, errMsg, esc, acad, MONTHS_S, PURPOSES, icon, loadXLSX, thDate, STATUS, $ } from "./assets/js/core.js";
+import { collection, getDocs, query, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+await requireTeacher({ admin: true });
+const s = await getDocs(query(collection(db, "requests"), orderBy("createdAt", "desc"), limit(2000)));
+const ALL = s.docs.map(d => ({ id: d.id, ...d.data() })).filter(r => r.createdAt).map(r => ({ ...r, ac: acad(r.createdAt) }));
+const years = [...new Set(ALL.map(r => r.ac.year))].sort((a, b) => b - a); if (!years.length) years.push(acad().year);
+let year = years[0], term = 0;
+const app = document.getElementById("app");
+app.innerHTML = boHeader("cert") + `<main class="bo">
+  <a href="cert-queue.html" style="font-weight:700;text-decoration:none">← กลับรายการคำร้อง</a>
+  <div class="row"><h1 class="grow">สถิติการขอใบรับรองความประพฤติ</h1><button class="btn" onclick="print()">${icon("print", 18)} พิมพ์รายงาน</button><button class="btn gold" id="xl">ส่งออก Excel</button></div>
+  <div class="row"><label class="f" style="flex-direction:row;align-items:center;gap:8px">ปีการศึกษา<select class="in" id="yr" style="width:auto">${years.map(y => `<option>${y}</option>`).join("")}</select></label>
+    <div class="chips" id="tm"></div></div>
+  <div class="kpis" id="kpi"></div>
+  <div class="row" style="align-items:stretch;gap:16px"><section class="card" style="flex:3 1 480px"><h2>จำนวนคำร้องรายเดือน</h2><div id="mo"></div></section>
+    <section class="card" style="flex:2 1 320px"><h2>แยกตามระดับชั้น</h2><div id="lv"></div></section></div>
+  <div class="row" style="align-items:stretch;gap:16px"><section class="card" style="flex:3 1 480px"><h2>ห้องที่ขอมากที่สุด</h2><div id="rm"></div></section>
+    <section class="card" style="flex:2 1 320px"><h2>ขอเพื่อ</h2><div id="pp"></div></section></div>
+  <span class="muted small">ภาคเรียนที่ 1 = พ.ค.–ต.ค. · ภาคเรียนที่ 2 = พ.ย.–เม.ย.</span>
+</main>`;
+const bars = (items, max, color = "#4b2aa6") => `<div style="display:flex;flex-direction:column;gap:8px">${items.map(([l, v]) => `<div style="display:grid;grid-template-columns:110px 1fr 40px;align-items:center;gap:10px"><span>${l}</span><span style="height:16px;background:#f1edf8;border-radius:6px;overflow:hidden"><span style="display:block;height:100%;width:${max ? v / max * 100 : 0}%;background:${color};border-radius:6px"></span></span><b style="text-align:right">${v}</b></div>`).join("")}</div>`;
+function draw() {
+  const L = ALL.filter(r => r.ac.year === year && (!term || r.ac.term === term));
+  $("#tm").innerHTML = [[0, "ทั้งปี"], [1, "ภาคเรียนที่ 1"], [2, "ภาคเรียนที่ 2"]].map(([t, l]) => `<button class="chip solid" aria-pressed="${t === term}" data-t="${t}">${l}</button>`).join("");
+  document.querySelectorAll("#tm .chip").forEach(b => b.onclick = () => { term = +b.dataset.t; draw(); });
+  const issued = L.filter(r => r.certNo).length, pend = L.filter(r => r.status === "wait" || r.status === "sign").length;
+  const byLv = [1, 2, 3, 4, 5, 6].map(l => [`ม.${l}`, L.filter(r => +r.level === l).length]);
+  const top = byLv.slice().sort((a, b) => b[1] - a[1])[0];
+  $("#kpi").innerHTML = [["คำร้องทั้งหมด", L.length, ""], ["ออกใบรับรองแล้ว", issued, L.length ? Math.round(issued / L.length * 100) + "% ของคำร้อง" : ""], ["รอดำเนินการ", pend, "รวมที่รอ ผอ. ลงนาม"], ["ชั้นที่ขอมากที่สุด", L.length ? top[0] : "–", L.length ? top[1] + " คำร้อง" : ""]]
+    .map(([l, v, s]) => `<div class="kpi"><span>${l}</span><b>${v}</b><small>${s}</small></div>`).join("");
+  const months = term === 1 ? [5, 6, 7, 8, 9, 10] : term === 2 ? [11, 12, 1, 2, 3, 4] : [5, 6, 7, 8, 9, 10, 11, 12, 1, 2, 3, 4];
+  const mo = months.map(m => [MONTHS_S[m - 1], L.filter(r => r.createdAt.toDate().getMonth() + 1 === m).length]);
+  $("#mo").innerHTML = bars(mo, Math.max(...mo.map(x => x[1])));
+  $("#lv").innerHTML = bars(byLv, Math.max(...byLv.map(x => x[1]))) + `<p class="muted small" style="margin:8px 0 0">ม.ต้น ${byLv.slice(0, 3).reduce((t, x) => t + x[1], 0)} คำร้อง · ม.ปลาย ${byLv.slice(3).reduce((t, x) => t + x[1], 0)} คำร้อง</p>`;
+  const rooms = {}; L.forEach(r => { const k = `ม.${r.level}/${r.room}`; rooms[k] = (rooms[k] || 0) + 1; });
+  const tr = Object.entries(rooms).sort((a, b) => b[1] - a[1]).slice(0, 8);
+  $("#rm").innerHTML = tr.length ? bars(tr, tr[0][1], "#7451d6") : '<span class="muted">ยังไม่มีข้อมูล</span>';
+  const pp = PURPOSES.map(p => [p, L.filter(r => r.purpose === p).length]);
+  $("#pp").innerHTML = bars(pp, Math.max(...pp.map(x => x[1])), "#c99a1c");
+  $("#xl").onclick = async () => {
+    const X = await loadXLSX();
+    const rows = L.map(r => ({ "เลขคำร้อง": r.no, "ยื่นเมื่อ": thDate(r.createdAt), "ชื่อ-สกุล": `${r.prefix}${r.first} ${r.last}`, "เลขประจำตัว": r.sid, "ชั้น": `ม.${r.level}/${r.room}`, "ขอเพื่อ": r.purpose, "ต้องใช้ภายใน": r.need ? thDate(r.need) : "", "สถานะ": STATUS[r.status], "เลขที่ใบรับรอง": r.certNo || "" }));
+    const wb = X.utils.book_new(); X.utils.book_append_sheet(wb, X.utils.json_to_sheet(rows), "คำร้อง");
+    X.writeFile(wb, `คำร้องใบรับรอง-${year}${term ? "-ภาค" + term : ""}.xlsx`);
+  };
+}
+$("#yr").onchange = e => { year = +e.target.value; draw(); };
+draw();
+</script>
+</body>
+</html>

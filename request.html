@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#4b2aa6">
+<title>ขอใบรับรองความประพฤติ</title>
+<link rel="icon" href="assets/img/logo.png">
+<link rel="stylesheet" href="assets/css/app.css">
+</head>
+<body>
+<div class="page" id="app"></div>
+<script type="module">
+import { db, mHeader, toast, errMsg, PREFIXES, PURPOSES, MONTHS, isoDate, $, $$ } from "./assets/js/core.js";
+import { doc, collection, runTransaction, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+const nowBE = new Date().getFullYear() + 543;
+document.getElementById("app").innerHTML = mHeader("ขอใบรับรองความประพฤติ", "โรงเรียนคลองหาดพิทยาคม", { back: "student.html" }) + `
+<form class="wrap" id="f" novalidate>
+  <p style="margin:0">กรอกข้อมูลให้ครบ แล้วกดส่งคำร้อง ครูงานระบบดูแลช่วยเหลือนักเรียนจะตรวจสอบและออกใบรับรองให้</p>
+  <section class="card">
+    <h2>ข้อมูลนักเรียน</h2>
+    <div><span class="muted" style="font-weight:700">คำนำหน้า</span>
+      <div class="chips" id="pre" role="group" aria-label="คำนำหน้า" style="margin-top:4px">${PREFIXES.map(p => `<button type="button" class="chip" aria-pressed="false" data-v="${p}">${p}</button>`).join("")}</div></div>
+    <div class="g2">
+      <label class="f">ชื่อ<input class="in" name="first" placeholder="ชื่อจริง" autocomplete="given-name" required></label>
+      <label class="f">นามสกุล<input class="in" name="last" placeholder="นามสกุล" autocomplete="family-name" required></label>
+    </div>
+    <label class="f">เลขประจำตัวนักเรียน<input class="in" name="sid" inputmode="numeric" placeholder="เช่น 11356" required></label>
+    <div class="g2">
+      <label class="f">ชั้น<select class="in" name="level" required><option value="">เลือก</option>${[1,2,3,4,5,6].map(n => `<option value="${n}">ม.${n}</option>`).join("")}</select></label>
+      <label class="f">ห้อง<input class="in" name="room" inputmode="numeric" placeholder="เช่น 1" required></label>
+    </div>
+  </section>
+  <section class="card">
+    <h2>วันเกิด</h2>
+    <div class="g3">
+      <label class="f">วันที่<input class="in" name="bd" inputmode="numeric" placeholder="26" required></label>
+      <label class="f">เดือน<select class="in" name="bm" required><option value="">เลือก</option>${MONTHS.map((m, i) => `<option value="${i + 1}">${m}</option>`).join("")}</select></label>
+      <label class="f">พ.ศ.<input class="in" name="by" inputmode="numeric" placeholder="${nowBE - 14}" required></label>
+    </div>
+  </section>
+  <section class="card">
+    <h2>ข้อมูลบิดา–มารดา</h2>
+    <label class="f">ชื่อ-นามสกุลบิดา<input class="in" name="father" placeholder="เช่น นายสมศักดิ์ ใจดี"></label>
+    <label class="f">ชื่อ-นามสกุลมารดา<input class="in" name="mother" placeholder="เช่น นางสมใจ ใจดี"></label>
+  </section>
+  <section class="card">
+    <h2>ขอใบรับรองเพื่อ</h2>
+    <div class="chips" id="pur" role="group" aria-label="ขอเพื่อ">${PURPOSES.map(p => `<button type="button" class="chip" aria-pressed="false" data-v="${p}">${p}</button>`).join("")}</div>
+    <label class="f">รายละเอียด (ถ้ามี)<input class="in" name="detail" placeholder="เช่น สมัครเรียนต่อ ม.4 โรงเรียน..."></label>
+    <label class="f">วันที่ต้องการใช้เอกสาร<input class="in" type="date" name="need" min="${isoDate()}" required></label>
+    <label class="f">เบอร์โทรติดต่อกลับ (ถ้ามี)<input class="in" name="phone" inputmode="tel" placeholder="08x-xxx-xxxx" autocomplete="tel"></label>
+  </section>
+  <label class="chk"><input type="checkbox" name="ok"><span>ข้าพเจ้าขอรับรองว่าข้อมูลข้างต้นเป็นความจริง</span></label>
+  <div id="err" class="note bad" hidden></div>
+  <button class="btn pri big" id="go">ส่งคำร้อง</button>
+  <p class="muted" style="text-align:center;margin:0">เอกสารต้องรอผู้อำนวยการลงนาม ควรยื่นคำร้องล่วงหน้าก่อนวันที่ต้องใช้</p>
+</form>`;
+
+const pick = id => $$(`#${id} .chip`).forEach(b => b.onclick = () => { $$(`#${id} .chip`).forEach(x => x.setAttribute("aria-pressed", x === b)); });
+pick("pre"); pick("pur");
+const val = id => $(`#${id} .chip[aria-pressed=true]`)?.dataset.v || "";
+
+$("#f").onsubmit = async e => {
+  e.preventDefault();
+  const f = Object.fromEntries(new FormData(e.target)); for (const k in f) f[k] = String(f[k]).trim();
+  const prefix = val("pre"), purpose = val("pur");
+  const miss = [];
+  if (!prefix) miss.push("คำนำหน้า");
+  if (!f.first) miss.push("ชื่อ"); if (!f.last) miss.push("นามสกุล");
+  if (!/^\d{3,8}$/.test(f.sid)) miss.push("เลขประจำตัวนักเรียน (ตัวเลข)");
+  if (!f.level) miss.push("ชั้น"); if (!/^\d{1,2}$/.test(f.room)) miss.push("ห้อง");
+  if (!(+f.bd >= 1 && +f.bd <= 31)) miss.push("วันเกิด"); if (!f.bm) miss.push("เดือนเกิด");
+  if (!(+f.by >= 2500 && +f.by <= nowBE)) miss.push("ปีเกิด (พ.ศ. 4 หลัก)");
+  if (!purpose) miss.push("ขอใบรับรองเพื่อ"); if (!f.need) miss.push("วันที่ต้องการใช้เอกสาร");
+  if (!f.ok) miss.push("ติ๊กรับรองข้อมูล");
+  const err = $("#err");
+  if (miss.length) { err.hidden = false; err.textContent = "กรุณากรอก: " + miss.join(" · "); err.scrollIntoView({ behavior: "smooth", block: "center" }); return; }
+  err.hidden = true;
+  const btn = $("#go"); btn.disabled = true; btn.innerHTML = '<span class="spin" style="border-color:rgba(255,255,255,.4);border-top-color:#fff"></span> กำลังส่ง…';
+  try {
+    const year = new Date().getFullYear() + 543;
+    const cRef = doc(db, "counters", "req-" + year);
+    const rRef = doc(collection(db, "requests"));
+    const tRef = doc(db, "track", rRef.id);
+    const no = await runTransaction(db, async tx => {
+      const c = await tx.get(cRef);
+      const n = c.exists() ? c.data().n + 1 : 1;
+      c.exists() ? tx.update(cRef, { n }) : tx.set(cRef, { n });
+      const no = `R-${year}-${String(n).padStart(4, "0")}`;
+      const ts = serverTimestamp();
+      tx.set(rRef, { no, prefix, first: f.first, last: f.last, sid: f.sid, level: +f.level, room: +f.room,
+        bd: +f.bd, bm: +f.bm, by: +f.by, father: f.father, mother: f.mother, purpose, detail: f.detail,
+        need: f.need, phone: f.phone, status: "wait", createdAt: ts, updatedAt: ts });
+      tx.set(tRef, { no, name: `${prefix}${f.first} ${f.last}`, first: f.first, last: f.last, cls: `ม.${f.level}/${+f.room}`,
+        purpose, need: f.need, status: "wait", certNo: "", reason: "", createdAt: ts, updatedAt: ts });
+      return no;
+    });
+    location.replace(`done.html?no=${encodeURIComponent(no)}&name=${encodeURIComponent(prefix + f.first + " " + f.last)}&cls=${encodeURIComponent("ม." + f.level + "/" + (+f.room))}`);
+  } catch (x) {
+    console.error(x); toast("ส่งไม่สำเร็จ: " + errMsg(x), true);
+    btn.disabled = false; btn.textContent = "ส่งคำร้อง";
+  }
+};
+</script>
+</body>
+</html>

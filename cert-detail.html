@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#4b2aa6">
+<title>ตรวจคำร้อง + ออกใบรับรอง</title>
+<link rel="icon" href="assets/img/logo.png">
+<link rel="stylesheet" href="assets/css/app.css">
+</head>
+<body>
+<div class="page" id="app"><p class="loading"><span class="spin"></span></p></div>
+<script type="module">
+import { db, boHeader, requireTeacher, toast, errMsg, esc, thDate, acad, isoDate, qs, STATUS, NEG, POS, MONTHS, PREFIXES, DEFAULT_SIGNERS, icon, $, $$ } from "./assets/js/core.js";
+import { doc, getDoc, runTransaction, writeBatch, serverTimestamp, collection, query, where, getDocs } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+await requireTeacher({ admin: true });
+const id = qs("id");
+const [rs, ss] = await Promise.all([getDoc(doc(db, "requests", id)), getDoc(doc(db, "settings", "signers")).catch(() => null)]);
+const app = document.getElementById("app");
+if (!rs.exists()) { app.innerHTML = boHeader("cert") + `<main class="bo"><h1>ไม่พบคำร้องนี้</h1><a href="cert-queue.html">← กลับรายการคำร้อง</a></main>`; throw 0; }
+const r = { id, ...rs.data() };
+const S = structuredClone(DEFAULT_SIGNERS.cert); if (ss?.exists()) Object.assign(S, ss.data().cert || {});
+const signer = S[S.use === "deputy" ? "deputy" : "main"], staff = S.staff;
+r.scores ||= {}; r.scoreMode ||= "fill";
+const ac = acad(r.issueDate || new Date());
+// เลขใบรับรองถัดไป (แสดงให้ดู)
+const year = (r.issueDate ? new Date(r.issueDate) : new Date()).getFullYear() + 543;
+let nextNo = r.certNo || "";
+if (!nextNo) { const c = await getDoc(doc(db, "counters", "cert-" + year)).catch(() => null); nextNo = `${(c?.exists() ? c.data().n : 0) + 1}/${year}`; }
+
+const inp = (k, label, v, extra = "") => `<label class="f">${label}<input class="in" data-k="${k}" value="${esc(v ?? "")}" ${extra}></label>`;
+app.innerHTML = boHeader("cert") + `<main class="bo">
+  <a href="cert-queue.html" style="font-weight:700;text-decoration:none">← กลับรายการคำร้อง</a>
+  <div><h1>${esc(r.prefix + r.first + " " + r.last)}</h1><span class="muted">คำร้อง ${esc(r.no)} · ยื่น ${thDate(r.createdAt)} · ขอเพื่อ${esc(r.purpose)}${r.detail ? " (" + esc(r.detail) + ")" : ""} · ต้องใช้ภายใน ${r.need ? thDate(r.need) : "–"}${r.phone ? " · โทร " + esc(r.phone) : ""}</span>
+    <div style="margin-top:6px"><span class="st ${r.status}">${STATUS[r.status]}</span></div></div>
+  <div class="side" style="display:flex;gap:16px;align-items:flex-start">
+    <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:16px">
+      <section class="card"><div class="row"><h2 class="grow">ข้อมูลในใบรับรอง</h2><span class="muted small">ดึงมาจากคำร้อง แก้ไขได้ถ้าสะกดผิด</span></div>
+        <div class="g3"><label class="f">คำนำหน้า<select class="in" data-k="prefix">${PREFIXES.map(p => `<option${p === r.prefix ? " selected" : ""}>${p}</option>`).join("")}</select></label>${inp("first", "ชื่อ", r.first)}${inp("last", "นามสกุล", r.last)}</div>
+        <div class="g3">${inp("sid", "เลขประจำตัวนักเรียน", r.sid, 'inputmode="numeric"')}${inp("level", "ชั้น (ม.)", r.level, 'inputmode="numeric"')}${inp("room", "ห้อง", r.room, 'inputmode="numeric"')}</div>
+        <div class="g3">${inp("bd", "วันเกิด (วันที่)", r.bd, 'inputmode="numeric"')}<label class="f">เดือนเกิด<select class="in" data-k="bm">${MONTHS.map((m, i) => `<option value="${i + 1}"${i + 1 === +r.bm ? " selected" : ""}>${m}</option>`).join("")}</select></label>${inp("by", "ปีเกิด (พ.ศ.)", r.by, 'inputmode="numeric"')}</div>
+        <div class="g2 stack">${inp("father", "บิดา (ชื่อ-นามสกุล)", r.father)}${inp("mother", "มารดา (ชื่อ-นามสกุล)", r.mother)}</div>
+      </section>
+      <section class="card"><div class="row"><h2 class="grow">คะแนนพฤติกรรม · ภาคเรียนที่ ${ac.term}/${ac.year}</h2>
+        <div class="row" role="group" aria-label="วิธีใส่คะแนน" style="gap:0;border:1px solid #d6cfe2;border-radius:10px;overflow:hidden"><button class="btn" data-m="fill" style="border:0;border-radius:0">กรอกคะแนนในระบบ</button><button class="btn" data-m="blank" style="border:0;border-radius:0">เว้นว่าง เขียนเอง</button></div></div>
+        <div class="note info small">ระบบบันทึกพฤติกรรมยังอยู่ระหว่างย้ายมาเว็บนี้ · ตอนนี้ครูใส่คะแนนจริงเอง</div>
+        <div id="sc"></div></section>
+      <section class="card"><h2>ถ้าข้อมูลไม่ถูกต้อง</h2><span class="muted small">ส่งคำร้องกลับให้นักเรียนแก้ไข นักเรียนจะเห็นเหตุผลในหน้า “ติดตามคำร้อง”</span>
+        <div class="row" style="flex-wrap:nowrap"><input class="in" id="why" placeholder="เหตุผล เช่น วันเกิดไม่ตรงกับทะเบียนนักเรียน" value="${esc(r.reason || "")}" style="flex:1"><button class="btn danger" id="fix">ส่งกลับแก้ไข</button></div></section>
+    </div>
+    <aside style="width:380px;flex:none;display:flex;flex-direction:column;gap:16px;position:sticky;top:12px">
+      <section class="card"><h2>ออกใบรับรอง</h2>
+        <label class="f">เลขที่ใบรับรอง<input class="in" id="cno" value="${esc(nextNo)}" ${r.certNo ? "" : "readonly"}><small>${r.certNo ? "ออกแล้ว · แก้เลขได้ถ้าจำเป็น" : "ระบบเรียงเลขต่อจากใบล่าสุดให้เอง"}</small></label>
+        <label class="f">ออกให้ ณ วันที่<input class="in" type="date" id="idt" value="${esc(r.issueDate || isoDate())}"></label>
+        <div style="background:#f5f3f8;border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:8px;font-size:15.5px">
+          <div><span class="muted small">ผู้ลงนามใบรับรอง${r.certNo ? " (ตามที่ออกไว้)" : " ตอนนี้"}</span><br><b>${esc((r.signer || signer).name || "[ยังไม่ได้ตั้งชื่อ]")}</b><br><span class="small">${esc((r.signer || signer).pos)}</span></div>
+          <div><span class="muted small">ผู้รับผิดชอบ (ลงนามใบคะแนน)</span><br><b>${esc((r.staff || staff).name || "[ยังไม่ได้ตั้งชื่อ]")}</b><br><span class="small">${esc((r.staff || staff).pos)}</span></div>
+          <a class="small" href="settings-signers.html">เปลี่ยนได้ที่ ⚙ ตั้งค่า › ผู้ลงนาม</a></div>
+        <button class="btn pri big" id="iss">${r.certNo ? "บันทึกการแก้ไข" : "บันทึกและออกใบรับรอง"}</button>
+        <span class="muted small" style="text-align:center">${r.certNo ? "" : "กดแล้วสถานะจะเปลี่ยนเป็น “รอ ผอ. ลงนาม” ให้เอง"}</span></section>
+      <section class="card"><h2>พิมพ์เอกสาร</h2>
+        <a class="btn pri" href="print-cert.html?id=${id}" target="_blank" id="p1">${icon("print", 18, "#fff")} พิมพ์ใบรับรองความประพฤติ</a>
+        <a class="btn" href="print-scores.html?id=${id}" target="_blank" id="p2">${icon("print", 18)} พิมพ์ใบคะแนนพฤติกรรม</a>
+        <span class="muted small">ต้องการไฟล์ PDF: กดพิมพ์ แล้วเลือกเครื่องพิมพ์เป็น “บันทึกเป็น PDF”${r.certNo ? "" : " · ออกใบรับรองก่อนจึงจะมีเลขที่บนเอกสาร"}</span></section>
+    </aside>
+  </div>
+</main>`;
+function scores() {
+  $$("[data-m]").forEach(b => { const on = b.dataset.m === r.scoreMode; b.style.background = on ? "#4b2aa6" : "#fff"; b.style.color = on ? "#fff" : "#3a3446"; });
+  if (r.scoreMode === "blank") { $("#sc").innerHTML = `<p class="note info" style="margin:0">ใบคะแนนจะพิมพ์ออกมาเป็นตารางเปล่าในช่องคะแนน ให้ครูเขียนด้วยมือ ส่วนชื่อ เลขประจำตัว และห้องเติมให้แล้ว</p>`; return; }
+  const box = (list, pre, title, color) => `<div style="flex:1;min-width:260px;display:flex;flex-direction:column;gap:4px"><b style="color:${color}">${title}</b>${list.map((l, i) => `<label style="display:flex;align-items:center;gap:8px;justify-content:space-between;border-bottom:1px solid #f0ebf6;padding:3px 0"><span>${l}</span><input class="in sv" data-s="${pre}${i + 1}" inputmode="numeric" value="${esc(r.scores[pre + (i + 1)] || "")}" style="width:72px;height:36px;text-align:center" aria-label="${l}"></label>`).join("")}</div>`;
+  $("#sc").innerHTML = `<div class="row" style="align-items:flex-start;gap:20px">${box(NEG, "n", "พฤติกรรมลบ", "#b42318")}${box(POS, "p", "พฤติกรรมบวก", "#167a4a")}</div><div class="row" style="justify-content:flex-end;gap:18px;font-weight:700;margin-top:6px"><span>รวมพฤติกรรมลบ <span id="nt" style="color:#b42318"></span></span><span>รวมพฤติกรรมบวก <span id="pt" style="color:#167a4a"></span></span></div>`;
+  const tot = () => { const sum = p => Object.entries(r.scores).filter(([k]) => k[0] === p).reduce((t, [, v]) => t + (Number(v) || 0), 0); $("#nt").textContent = sum("n"); $("#pt").textContent = sum("p"); };
+  $$(".sv").forEach(i => i.oninput = () => { const v = i.value.replace(/[^\d]/g, ""); i.value = v; if (v) r.scores[i.dataset.s] = v; else delete r.scores[i.dataset.s]; tot(); }); tot();
+}
+$$("[data-m]").forEach(b => b.onclick = () => { r.scoreMode = b.dataset.m; scores(); }); scores();
+const fields = () => { const o = {}; $$("[data-k]").forEach(el => o[el.dataset.k] = el.value.trim()); ["level", "room", "bd", "bm", "by"].forEach(k => o[k] = +o[k] || 0); return o; };
+$("#iss").onclick = async () => {
+  const f = fields(), btn = $("#iss");
+  if (!f.first || !f.last) return toast("ชื่อ-นามสกุลว่างอยู่", true);
+  btn.disabled = true;
+  try {
+    const issueDate = $("#idt").value || isoDate();
+    const certNo = await runTransaction(db, async tx => {
+      let no = r.certNo;
+      if (!no) {
+        const y = new Date(issueDate).getFullYear() + 543, cRef = doc(db, "counters", "cert-" + y);
+        const c = await tx.get(cRef), n = c.exists() ? c.data().n + 1 : 1;
+        c.exists() ? tx.update(cRef, { n }) : tx.set(cRef, { n });
+        no = `${n}/${y}`;
+      } else no = $("#cno").value.trim() || r.certNo;
+      const at = serverTimestamp();
+      const upd = { ...f, scores: r.scores, scoreMode: r.scoreMode, certNo: no, issueDate, updatedAt: at, signer: r.signer || signer, staff: r.staff || staff, term: acad(issueDate) };
+      if (!r.certNo) upd.status = "sign";
+      tx.update(doc(db, "requests", id), upd);
+      tx.update(doc(db, "track", id), { certNo: no, name: `${f.prefix}${f.first} ${f.last}`, first: f.first, last: f.last, cls: `ม.${f.level}/${f.room}`, updatedAt: at, ...(r.certNo ? {} : { status: "sign", reason: "" }) });
+      return no;
+    });
+    toast(r.certNo ? "บันทึกแล้ว" : `ออกใบรับรองเลขที่ ${certNo} แล้ว · สถานะ: รอ ผอ. ลงนาม`);
+    setTimeout(() => location.reload(), 900);
+  } catch (x) { toast(errMsg(x), true); btn.disabled = false; }
+};
+$("#fix").onclick = async () => {
+  const why = $("#why").value.trim(); if (!why) return toast("ใส่เหตุผลให้นักเรียนรู้ว่าต้องแก้อะไร", true);
+  try { const b = writeBatch(db), at = serverTimestamp(); b.update(doc(db, "requests", id), { status: "fix", reason: why, updatedAt: at }); b.update(doc(db, "track", id), { status: "fix", reason: why, updatedAt: at }); await b.commit(); toast("ส่งกลับให้แก้ไขแล้ว"); setTimeout(() => location.href = "cert-queue.html", 800); }
+  catch (x) { toast(errMsg(x), true); }
+};
+</script>
+</body>
+</html>

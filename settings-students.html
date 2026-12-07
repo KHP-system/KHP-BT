@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#4b2aa6">
+<title>ตั้งค่า › นักเรียน</title>
+<link rel="icon" href="assets/img/logo.png">
+<link rel="stylesheet" href="assets/css/app.css">
+</head>
+<body>
+<div class="page" id="app"><p class="loading"><span class="spin"></span></p></div>
+<script type="module">
+import { db, boHeader, settingsTop, requireTeacher, toast, errMsg, esc, loadXLSX, icon, ROOMS, roomId, fullName, PREFIXES, thDate, toDate, yearConfig, $, $$ } from "./assets/js/core.js";
+import { collection, getDocs, doc, setDoc, writeBatch, addDoc, query, orderBy, limit, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+const me = await requireTeacher({ admin: true });
+const cfg = await yearConfig();
+const app = document.getElementById("app");
+app.innerHTML = boHeader("settings", "สำหรับครูงานระบบ · ตั้งค่า") + `<main class="bo">${settingsTop("students")}
+  <div class="kpis" id="kpi"></div>
+  <section class="card">
+    <div class="row"><b style="font-size:19px;color:var(--p)" class="grow">อัปโหลดรายชื่อนักเรียน (Excel)</b>
+      <label class="btn pri">${icon("upload", 18, "#fff")} เลือกไฟล์ Excel<input type="file" id="xl" accept=".xlsx,.xls,.csv" hidden></label></div>
+    <span class="muted small">ทั้งโรงเรียนหรือบางชั้นก็ได้ · หัวคอลัมน์ที่อ่านได้: <b>เลขประจำตัว · คำนำหน้า · ชื่อ · นามสกุล · ชั้น · ห้อง · เลขที่</b> (ชั้น/ห้องเขียนรวมเป็น “ม.2/5” ก็ได้) · <b>ห้องที่อยู่ในไฟล์จะถูกแทนที่ทั้งห้อง</b> ห้องอื่นไม่เปลี่ยน</span>
+    <div id="prev"></div>
+  </section>
+  <div class="row"><input class="in" id="q" placeholder="ค้นชื่อ / เลขประจำตัว ทั้งโรงเรียน" style="max-width:360px"><span class="muted small" id="qn"></span></div>
+  <div class="chips" id="lv"></div><div class="chips" id="rm"></div>
+  <div class="side" style="display:flex;gap:16px;align-items:flex-start">
+    <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:10px">
+      <div class="row"><b style="font-size:20px;color:var(--p)" id="rt" class="grow"></b><button class="btn" id="addb">+ เพิ่มนักเรียน</button></div>
+      <div class="tw"><table class="t"><thead><tr><th style="width:56px">เลขที่</th><th style="width:110px">เลขประจำตัว</th><th>ชื่อ-สกุล</th><th style="width:230px">จัดการ</th></tr></thead><tbody id="tb"></tbody></table></div>
+    </div>
+    <aside style="width:360px;flex:none;display:flex;flex-direction:column;gap:16px;position:sticky;top:12px">
+      <section class="card" id="panel"><b style="color:var(--p)">เลือกคำสั่งจากตาราง</b><span class="muted small">แก้ชื่อ · ย้ายห้อง · ย้ายออก · หรือกด “+ เพิ่มนักเรียน”</span></section>
+      <section class="card"><b style="color:var(--p)">การเปลี่ยนแปลงล่าสุด</b><div id="log" class="small" style="display:flex;flex-direction:column;gap:8px"></div></section>
+    </aside>
+  </div>
+</main>`;
+
+let R = {}, lv = 1, rm = 1;
+const lvRooms = l => { const ex = Object.values(R).filter(r => r.level === l).map(r => r.room); return Math.max(cfg.rooms[l] || ROOMS[l], ...ex, 0); };
+async function load() {
+  const s = await getDocs(collection(db, "rosters"));
+  R = {}; s.docs.forEach(d => R[d.id] = d.data());
+  draw(); loadLog();
+}
+async function loadLog() {
+  const s = await getDocs(query(collection(db, "rosterLog"), orderBy("at", "desc"), limit(12))).catch(() => null);
+  $("#log").innerHTML = s?.docs.length ? s.docs.map(d => { const x = d.data(); return `<div><span class="muted">${thDate(x.at)} · ${esc(x.room || "")} · ${esc(x.by || "")}</span><br>${esc(x.text)}</div>`; }).join("") : '<span class="muted">ยังไม่มี</span>';
+}
+const log = (room, text) => addDoc(collection(db, "rosterLog"), { at: serverTimestamp(), by: me.name, room, text }).catch(() => {});
+const studentsOf = (l, r) => (R[roomId(l, r)]?.students || []);
+function draw() {
+  const all = Object.values(R).flatMap(r => r.students.map(s => ({ ...s, level: r.level })));
+  const lo = all.filter(s => s.level <= 3).length;
+  const last = Object.values(R).map(r => toDate(r.updatedAt)).filter(Boolean).sort((a, b) => b - a)[0];
+  $("#kpi").innerHTML = [["นักเรียนทั้งหมด", all.length, `${Object.keys(R).length} ห้อง`], ["ม.ต้น", lo, "ม.1–ม.3"], ["ม.ปลาย", all.length - lo, "ม.4–ม.6"], ["อัปเดตล่าสุด", last ? thDate(last) : "–", ""]]
+    .map(([l, v, s]) => `<div class="kpi"><span>${l}</span><b style="${String(v).length > 6 ? "font-size:22px" : ""}">${v}</b><small>${s}</small></div>`).join("");
+  $("#lv").innerHTML = [1, 2, 3, 4, 5, 6].map(l => `<button class="chip solid" aria-pressed="${l === lv}" data-l="${l}">ม.${l}</button>`).join("");
+  $("#rm").innerHTML = Array.from({ length: lvRooms(lv) }, (_, i) => i + 1).map(r => `<button class="chip" aria-pressed="${r === rm}" data-r="${r}">ม.${lv}/${r} <span class="n">${studentsOf(lv, r).length}</span></button>`).join("");
+  $$("#lv .chip").forEach(b => b.onclick = () => { lv = +b.dataset.l; rm = 1; $("#q").value = ""; draw(); });
+  $$("#rm .chip").forEach(b => b.onclick = () => { rm = +b.dataset.r; $("#q").value = ""; draw(); });
+  table();
+}
+function table() {
+  const q = $("#q").value.trim();
+  let rows;
+  if (q) {
+    rows = Object.values(R).flatMap(r => r.students.map((s, i) => ({ s, i, l: r.level, r: r.room }))).filter(x => fullName(x.s).includes(q) || String(x.s.sid).includes(q));
+    $("#rt").textContent = `ผลค้นหา “${q}”`; $("#qn").textContent = `${rows.length} คน`;
+  } else {
+    rows = studentsOf(lv, rm).map((s, i) => ({ s, i, l: lv, r: rm }));
+    $("#rt").textContent = `ม.${lv}/${rm} · ${rows.length} คน`; $("#qn").textContent = "";
+  }
+  $("#tb").innerHTML = rows.map(x => `<tr><td>${x.s.no || x.i + 1}</td><td style="font-family:monospace">${esc(x.s.sid)}</td><td>${esc(fullName(x.s))}${q ? ` <span class="muted small">ม.${x.l}/${x.r}</span>` : ""}</td>
+    <td><div class="row" style="gap:6px;flex-wrap:nowrap" data-k="${x.l}-${x.r}-${x.i}"><button class="btn sm ed">แก้ชื่อ</button><button class="btn sm mv">ย้ายห้อง</button><button class="btn sm danger rmv">ย้ายออก</button></div></td></tr>`).join("")
+    || `<tr><td colspan="4" class="muted">${q ? "ไม่พบ" : "ห้องนี้ยังไม่มีรายชื่อ — อัปโหลด Excel หรือกด “+ เพิ่มนักเรียน”"}</td></tr>`;
+  $$("#tb [data-k]").forEach(d => {
+    const [l, r, i] = d.dataset.k.split("-").map(Number);
+    d.querySelector(".ed").onclick = () => panel("edit", l, r, i);
+    d.querySelector(".mv").onclick = () => panel("move", l, r, i);
+    d.querySelector(".rmv").onclick = () => panel("remove", l, r, i);
+  });
+}
+const prefixSel = v => `<select class="in" name="prefix">${PREFIXES.map(p => `<option${p === v ? " selected" : ""}>${p}</option>`).join("")}</select>`;
+const confirmBox = `<label class="chk" style="background:#fbf3dc;border:1px solid #eedca6;border-radius:10px;padding:10px"><input type="checkbox" name="ok"><span>ดำเนินการเอกสารกับ<b>งานทะเบียนวัดผล</b>เรียบร้อยแล้ว</span></label>`;
+function panel(kind, l, r, i) {
+  const P = $("#panel"), s = i != null ? studentsOf(l, r)[i] : null;
+  const title = { add: `เพิ่มนักเรียนเข้า ม.${lv}/${rm}`, edit: "แก้ชื่อ", move: "ย้ายห้อง", remove: "ย้ายออก" }[kind];
+  let f = `<b style="color:var(--p);font-size:18px">${title}</b>${s ? `<span>${esc(fullName(s))} · ${esc(s.sid)} · ม.${l}/${r}</span>` : ""}`;
+  if (kind === "add" || kind === "edit") f += `<label class="f">เลขประจำตัว<input class="in" name="sid" inputmode="numeric" value="${esc(s?.sid || "")}"></label>
+    <div class="g2"><label class="f">คำนำหน้า${prefixSel(s?.prefix)}</label><label class="f">เลขที่<input class="in" name="no" inputmode="numeric" value="${esc(s?.no || (kind === "add" ? studentsOf(lv, rm).length + 1 : ""))}"></label></div>
+    <label class="f">ชื่อ<input class="in" name="first" value="${esc(s?.first || "")}"></label><label class="f">นามสกุล<input class="in" name="last" value="${esc(s?.last || "")}"></label>`;
+  if (kind === "move") f += `<div class="g2"><label class="f">ไปชั้น<select class="in" name="tl">${[1, 2, 3, 4, 5, 6].map(x => `<option${x === l ? " selected" : ""}>${x}</option>`).join("")}</select></label><label class="f">ห้อง<input class="in" name="tr" inputmode="numeric" value="${r}"></label></div>`;
+  if (kind === "remove") f += `<label class="f">เหตุผล<select class="in" name="why"><option>ย้ายสถานศึกษา</option><option>ลาออก</option><option>พ้นสภาพ</option><option>อื่น ๆ</option></select></label>`;
+  if (kind === "add" || kind === "remove") f += confirmBox;
+  f += `<div class="row" style="flex-wrap:nowrap"><button class="btn ${kind === "remove" ? "danger" : "pri"}" style="flex:1" id="pok">${kind === "remove" ? "ย้ายออก" : "บันทึก"}</button><button class="btn" id="pcx">ยกเลิก</button></div>`;
+  P.innerHTML = `<form style="display:flex;flex-direction:column;gap:10px" id="pf">${f}</form>`;
+  P.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  $("#pcx").onclick = () => P.innerHTML = '<b style="color:var(--p)">เลือกคำสั่งจากตาราง</b>';
+  $("#pf").onsubmit = async e => {
+    e.preventDefault(); const v = Object.fromEntries(new FormData(e.target)); for (const k in v) v[k] = String(v[k]).trim();
+    if ((kind === "add" || kind === "remove") && !v.ok) return toast("ติ๊กยืนยันว่าดำเนินการเอกสารกับงานทะเบียนวัดผลแล้ว", true);
+    try {
+      if (kind === "add" || kind === "edit") {
+        if (!v.first || !v.last || !/^\d{3,8}$/.test(v.sid)) return toast("กรอกเลขประจำตัว ชื่อ และนามสกุลให้ครบ", true);
+        const st = { sid: v.sid, prefix: v.prefix, first: v.first, last: v.last, no: +v.no || null };
+        const L = kind === "add" ? lv : l, Rm = kind === "add" ? rm : r;
+        const list = [...studentsOf(L, Rm)];
+        if (kind === "add") list.push(st); else list[i] = st;
+        await saveRoom(L, Rm, list);
+        await log(`ม.${L}/${Rm}`, (kind === "add" ? "เพิ่ม/ย้ายเข้า " : "แก้ชื่อ ") + fullName(st));
+      } else if (kind === "move") {
+        const tl = +v.tl, tr = +v.tr; if (!(tr >= 1 && tr <= 20)) return toast("ห้องไม่ถูกต้อง", true);
+        if (tl === l && tr === r) return toast("เลือกห้องใหม่", true);
+        const from = studentsOf(l, r).filter((_, k) => k !== i), to = [...studentsOf(tl, tr), { ...s, no: studentsOf(tl, tr).length + 1 }];
+        const b = writeBatch(db);
+        b.set(doc(db, "rosters", roomId(l, r)), { level: l, room: r, students: from, updatedAt: serverTimestamp() });
+        b.set(doc(db, "rosters", roomId(tl, tr)), { level: tl, room: tr, students: to, updatedAt: serverTimestamp() });
+        await b.commit();
+        R[roomId(l, r)] = { level: l, room: r, students: from, updatedAt: new Date() }; R[roomId(tl, tr)] = { level: tl, room: tr, students: to, updatedAt: new Date() };
+        await log(`ม.${l}/${r} → ม.${tl}/${tr}`, "ย้ายห้อง " + fullName(s));
+      } else {
+        await saveRoom(l, r, studentsOf(l, r).filter((_, k) => k !== i));
+        await log(`ม.${l}/${r}`, `ย้ายออก ${fullName(s)} (${v.why})`);
+      }
+      toast("บันทึกแล้ว"); $("#pcx").click(); draw(); loadLog();
+    } catch (x) { toast(errMsg(x), true); }
+  };
+}
+async function saveRoom(l, r, list) {
+  await setDoc(doc(db, "rosters", roomId(l, r)), { level: l, room: r, students: list, updatedAt: serverTimestamp() });
+  R[roomId(l, r)] = { level: l, room: r, students: list, updatedAt: new Date() };
+}
+$("#addb").onclick = () => panel("add");
+$("#q").oninput = table;
+
+// ── อ่าน Excel ──
+const PRE = ["เด็กชาย", "เด็กหญิง", "นางสาว", "ด.ช.", "ด.ญ.", "นาย", "นาง", "น.ส."];
+const PMAP = { "เด็กชาย": "ด.ช.", "เด็กหญิง": "ด.ญ.", "น.ส.": "นางสาว" };
+function splitName(t) {
+  t = String(t || "").replace(/\s+/g, " ").trim(); let prefix = "";
+  for (const p of PRE) if (t.startsWith(p)) { prefix = PMAP[p] || p; t = t.slice(p.length).trim(); break; }
+  const [first, ...rest] = t.split(" "); return { prefix, first: first || "", last: rest.join(" ") };
+}
+$("#xl").onchange = async e => {
+  const file = e.target.files[0]; e.target.value = ""; if (!file) return;
+  try {
+    const X = await loadXLSX(); const wb = X.read(await file.arrayBuffer());
+    const rows = X.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: false, defval: "" });
+    const hi = rows.findIndex(r => r.some(c => /ชื่อ/.test(c)) && r.some(c => /ห้อง|ชั้น/.test(c)));
+    if (hi < 0) return toast("ไม่พบหัวคอลัมน์ (ต้องมีคอลัมน์ ชื่อ และ ชั้น/ห้อง)", true);
+    const H = rows[hi].map(c => String(c).trim());
+    const col = re => H.findIndex(h => re.test(h));
+    const c = { sid: col(/เลขประจำตัว|รหัส|^id/i), pre: col(/คำนำหน้า/), first: col(/^ชื่อ$|^ชื่อจริง|^ชื่อ\s*-?\s*สกุล|^ชื่อ\s*นามสกุล/), last: col(/^นามสกุล|^สกุล/), lv: col(/ชั้น/), rm: col(/^ห้อง/), no: col(/เลขที่/) };
+    const out = {}; let bad = 0;
+    for (const r of rows.slice(hi + 1)) {
+      if (!r.some(x => String(x).trim())) continue;
+      let n = c.last >= 0 ? { prefix: "", first: String(r[c.first]).trim(), last: String(r[c.last]).trim() } : splitName(r[c.first]);
+      if (c.last >= 0) { const sp = splitName(n.first); n.first = sp.first; n.prefix = sp.prefix; }
+      if (c.pre >= 0 && String(r[c.pre]).trim()) n.prefix = PMAP[String(r[c.pre]).trim()] || String(r[c.pre]).trim();
+      let L = String(r[c.lv] ?? "").replace(/ม\.?|มัธยมศึกษาปีที่/g, "").trim(), Rm = c.rm >= 0 ? String(r[c.rm]).trim() : "";
+      if (L.includes("/")) [L, Rm] = L.split("/");
+      L = parseInt(L); Rm = parseInt(Rm);
+      const sid = c.sid >= 0 ? String(r[c.sid]).replace(/\D/g, "") : "";
+      if (!(L >= 1 && L <= 6) || !(Rm >= 1 && Rm <= 20) || !n.first) { bad++; continue; }
+      (out[roomId(L, Rm)] ||= { level: L, room: Rm, students: [] }).students.push({ sid, ...n, no: c.no >= 0 ? (parseInt(r[c.no]) || null) : null });
+    }
+    const keys = Object.keys(out).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+    if (!keys.length) return toast("อ่านรายชื่อไม่ได้ ตรวจหัวคอลัมน์อีกครั้ง", true);
+    keys.forEach(k => out[k].students.forEach((s, i) => s.no ||= i + 1));
+    const total = keys.reduce((t, k) => t + out[k].students.length, 0);
+    $("#prev").innerHTML = `<div class="note info" style="display:flex;flex-direction:column;gap:8px"><b>ตรวจก่อนบันทึก: ${total} คน ${keys.length} ห้อง${bad ? ` · ข้าม ${bad} แถวที่อ่านไม่ได้` : ""}</b>
+      <div class="chips">${keys.map(k => `<span class="chip" style="height:34px">ม.${out[k].level}/${out[k].room} <span class="n">${out[k].students.length}</span>${R[k] ? ` <span class="small muted">เดิม ${R[k].students.length}</span>` : ""}</span>`).join("")}</div>
+      <span>ห้องในรายการนี้จะถูกแทนที่ด้วยรายชื่อจากไฟล์ทั้งหมด</span>
+      <div class="row"><button class="btn pri" id="sv">บันทึกรายชื่อ</button><button class="btn" id="cx">ยกเลิก</button></div></div>`;
+    $("#cx").onclick = () => $("#prev").innerHTML = "";
+    $("#sv").onclick = async () => {
+      $("#sv").disabled = true;
+      try {
+        const b = writeBatch(db);
+        keys.forEach(k => b.set(doc(db, "rosters", k), { ...out[k], updatedAt: serverTimestamp() }));
+        await b.commit(); keys.forEach(k => R[k] = { ...out[k], updatedAt: new Date() });
+        await log(keys.length > 3 ? `${keys.length} ห้อง` : keys.map(k => "ม." + k.replace("-", "/")).join(", "), `อัปโหลดรายชื่อจาก Excel ${total} คน`);
+        $("#prev").innerHTML = ""; toast("บันทึกรายชื่อแล้ว"); draw(); loadLog();
+      } catch (x) { toast(errMsg(x), true); $("#sv").disabled = false; }
+    };
+  } catch (x) { console.error(x); toast("อ่านไฟล์ไม่ได้", true); }
+};
+load().catch(x => toast(errMsg(x), true));
+</script>
+</body>
+</html>
