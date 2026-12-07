@@ -11,13 +11,13 @@
 <body>
 <div class="page" id="app"></div>
 <script type="module">
-import { cHeader, loginTeacher, authReady, transitionOnce, toast, errMsg, qs, url, $ } from "./assets/js/core.js";
+import { db, cHeader, loginTeacher, authReady, transitionOnce, toast, errMsg, qs, url, $ } from "./assets/js/core.js";
 transitionOnce("teacher", { tone: "purple", ico: "teacher", title: "ครู", sub: "บันทึกพฤติกรรม · โฮมรูม · ตรวจทรงผม · โทรศัพท์", en: "TEACHER" });
 const next = qs("next") || "teacher.html";
 const safeNext = /^[a-z0-9-]+\.html(\?.*)?$/i.test(next) ? next : "teacher.html";
 authReady().then(u => { if (u) location.replace(url(safeNext)); });
 
-document.getElementById("app").innerHTML = cHeader("เข้าสู่ระบบสำหรับครู") + `
+document.getElementById("app").innerHTML = cHeader("เข้าสู่ระบบสำหรับครู", "", { back: "home.html", home: "home.html" }) + `
 <form class="wrap" id="f" style="gap:16px;padding-top:22px">
   <label class="f">ชื่อผู้ใช้<input class="in" name="u" autocomplete="username" autocapitalize="none" spellcheck="false" required></label>
   <label class="f">รหัสผ่าน
@@ -40,6 +40,12 @@ $("#f").onsubmit = async e => {
   try { await loginTeacher(f.get("u"), f.get("p"), !!f.get("r")); sessionStorage.setItem("tx", "tin"); location.replace(url(safeNext)); }
   catch (x) { toast(errMsg(x), true); b.disabled = false; b.textContent = "เข้าสู่ระบบ"; }
 };
+
+// ยังไม่มีผู้ดูแลระบบ → แสดงปุ่มตั้งค่าครั้งแรก
+import("https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js").then(async ({ getDoc, doc }) => {
+  const s = await getDoc(doc(db, "config", "bootstrap")).catch(() => null);
+  if (s && !s.exists()) document.getElementById("app").firstElementChild.insertAdjacentHTML("afterend", `<div id="firstSetup" style="max-width:720px;margin:14px auto 0;padding:0 16px"><a class="note warn" href="setup.html" style="display:block;text-decoration:none"><b>ระบบยังไม่ได้ตั้งค่า</b> · ผู้ดูแลระบบกดที่นี่เพื่อสร้างบัญชีแรกและตั้งค่าระบบ →</a></div>`);
+});
 </script>
 </body>
 </html>

@@ -105,16 +105,24 @@ export function boHeader(active, sub = "สำหรับครูงานร�
   ];
   const nav = items.map(([k, l, h, soon]) => `<a href="${soon ? "#" : url(h)}"${k === active ? ' aria-current="page"' : ""}${soon ? ' class="soon" title="เร็ว ๆ นี้" aria-disabled="true"' : ""}>${l}</a>`).join("") +
     `<a class="set" href="${url("settings-accounts.html")}"${active === "settings" ? ' aria-current="page"' : ""}>${icon("gear", 17)}ตั้งค่า</a>`;
-  return `<header class="hd">${DECO}<div class="hd-bar"><a href="${url("teacher.html")}" aria-label="หน้าครู"><img class="logo" src="${LOGO()}" alt="ตราโรงเรียนคลองหาดพิทยาคม"></a><div class="hd-title"><b>ระบบดูแลช่วยเหลือนักเรียน</b><span>${esc(sub)}</span></div><nav aria-label="ระบบ">${nav}</nav></div></header>`;
+  return `<header class="hd">${DECO}<div class="hd-bar">${backBtn("teacher.html")}${homeBtn("teacher.html", "หน้าครู")}<a href="${url("teacher.html")}" aria-label="หน้าครู"><img class="logo" src="${LOGO()}" alt="ตราโรงเรียนคลองหาดพิทยาคม"></a><div class="hd-title"><b>ระบบดูแลช่วยเหลือนักเรียน</b><span>${esc(sub)}</span></div><nav aria-label="ระบบ">${nav}</nav></div></header>`;
 }
+/** ปุ่มย้อนกลับ: กลับหน้าก่อนหน้า ถ้าเปิดลิงก์ตรงมา (ไม่มีหน้าก่อน) ไปหน้าที่กำหนด */
+if (typeof window !== "undefined") window.khpBack = fb => { if (history.length > 1 && document.referrer && new URL(document.referrer).origin === location.origin) history.back(); else location.href = fb; };
+const hbtn = (label, ic, attrs) => `<a class="hb" ${attrs}>${icon(ic, 18, "#fff", 2.2)}<span>${label}</span></a>`;
+const backBtn = fb => hbtn("ย้อนกลับ", "back", `href="${url(fb)}" onclick="event.preventDefault();khpBack('${url(fb)}')" aria-label="ย้อนกลับ"`);
+const homeBtn = (h, label = "หน้าหลัก") => hbtn(label, "house", `href="${url(h)}" aria-label="${label}"`);
 /** หัวเว็บมือถือแถวเดียว */
-export function mHeader(title, sub = "โรงเรียนคลองหาดพิทยาคม", { back = null, right = "" } = {}) {
-  const lead = back ? `<a href="${back}" aria-label="กลับ" style="color:#fff;display:flex">${icon("back", 26, "#fff", 2.4)}</a>` : `<img class="logo" src="${LOGO()}" alt="ตราโรงเรียนคลองหาดพิทยาคม">`;
-  return `<header class="hd hd-m">${DECO}${lead}<div class="t"><b>${esc(title)}</b><span>${esc(sub)}</span></div>${right}</header>`;
+export function mHeader(title, sub = "โรงเรียนคลองหาดพิทยาคม", { back = null, right = "", home } = {}) {
+  if (home === undefined) home = /student|request|done|track/.test(location.pathname) ? "student.html" : "teacher.html";
+  const lead = back ? `<a href="${back}" onclick="event.preventDefault();khpBack('${back}')" aria-label="ย้อนกลับ" title="ย้อนกลับ" style="color:#fff;display:flex">${icon("back", 26, "#fff", 2.4)}</a>` : `<img class="logo" src="${LOGO()}" alt="ตราโรงเรียนคลองหาดพิทยาคม">`;
+  const hm = home ? `<a class="hb ic" href="${url(home)}" aria-label="หน้าหลัก" title="หน้าหลัก">${icon("house", 20, "#fff", 2.2)}</a>` : "";
+  return `<header class="hd hd-m">${DECO}${lead}<div class="t"><b>${esc(title)}</b><span>${esc(sub)}</span></div>${right}${hm}</header>`;
 }
 /** หัวเว็บมีตรากลาง (หน้าแรก/หน้านักเรียน/หน้าครู) */
-export function cHeader(sub, pill = "") {
-  return `<header class="hd hd-c">${DECO}<img class="logo" src="${LOGO()}" alt="ตราโรงเรียนคลองหาดพิทยาคม"><b>โรงเรียนคลองหาดพิทยาคม</b><span>${esc(sub)}</span>${pill ? `<span class="pill">${esc(pill)}</span>` : ""}</header>`;
+export function cHeader(sub, pill = "", { back = null, home = null, homeLabel = "หน้าหลัก" } = {}) {
+  const nv = back || home ? `<div class="hd-nv">${back ? backBtn(back) : "<span></span>"}${home ? homeBtn(home, homeLabel) : ""}</div>` : "";
+  return `<header class="hd hd-c${nv ? " has-nv" : ""}">${DECO}${nv}<img class="logo" src="${LOGO()}" alt="ตราโรงเรียนคลองหาดพิทยาคม"><b>โรงเรียนคลองหาดพิทยาคม</b><span>${esc(sub)}</span>${pill ? `<span class="pill">${esc(pill)}</span>` : ""}</header>`;
 }
 
 // ───────────── transition เข้าเมนู ─────────────

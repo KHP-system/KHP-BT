@@ -206,3 +206,13 @@ select.stsel.fix{background:var(--bad-bg);color:var(--bad);border:1px solid #f2c
 }
 @media (prefers-reduced-motion: reduce){.tx{display:none}.mi,.mi::after{transition:none;animation:none!important}}
 @media print{.noprint{display:none!important}}
+
+/* ปุ่มย้อนกลับ / หน้าหลัก บนหัวเว็บ */
+.hd .hb{position:relative;z-index:1;display:inline-flex;opacity:1;align-items:center;gap:6px;height:36px;padding:0 12px;border-radius:999px;background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.35);color:#fff;text-decoration:none;font-size:15px;white-space:nowrap;flex:none}
+.hd .hb:hover{background:rgba(255,255,255,.26)}
+.hd .hb.ic{width:40px;height:40px;padding:0;justify-content:center}
+.hd-c.has-nv>.hd-nv.hd-nv{position:relative;z-index:1;align-self:stretch;justify-self:stretch;grid-column:1 / -1;grid-row:1;display:flex;justify-content:space-between;margin:-8px 0 8px}
+.hd-c>.hd-nv span{opacity:1}
+@media (max-width:560px){.hd-bar .hb span{display:none}.hd-bar .hb{width:38px;padding:0;justify-content:center}}
+.hd-c.has-nv{padding-top:14px}
+@media (min-width:700px){.hd-c.has-nv .logo{grid-row:2 / span 4}.hd-c>.hd-nv{margin:0 0 6px}}

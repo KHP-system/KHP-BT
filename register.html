@@ -16,7 +16,7 @@ import { collection, getDocs, getDoc, doc, writeBatch, serverTimestamp } from "h
 import { createUserWithEmailAndPassword, setPersistence, browserLocalPersistence } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 
 const app = document.getElementById("app");
-app.innerHTML = cHeader("ลงทะเบียนครูครั้งแรก / ตั้งรหัสใหม่") + `<div class="wrap" style="padding-top:18px"><div class="row" id="steps" style="flex-wrap:nowrap;gap:6px"></div><div id="body"><p class="loading"><span class="spin"></span></p></div></div>`;
+app.innerHTML = cHeader("ลงทะเบียนครูครั้งแรก / ตั้งรหัสใหม่", "", { back: "login.html", home: "home.html" }) + `<div class="wrap" style="padding-top:18px"><div class="row" id="steps" style="flex-wrap:nowrap;gap:6px"></div><div id="body"><p class="loading"><span class="spin"></span></p></div></div>`;
 let teachers = [], pick = null, code = "", step = 1;
 const STEP = ["ชื่อครู", "ตั้งรหัส", "เสร็จ"];
 function steps() {
@@ -119,6 +119,12 @@ getDocs(collection(db, "teachers")).then(s => {
   teachers = s.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => a.name.localeCompare(b.name, "th"));
   s1();
 }).catch(e => $("#body").innerHTML = `<p class="note bad">${esc(errMsg(e))}</p>`);
+
+// ยังไม่มีผู้ดูแลระบบ → แสดงปุ่มตั้งค่าครั้งแรก
+import("https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js").then(async ({ getDoc, doc }) => {
+  const s = await getDoc(doc(db, "config", "bootstrap")).catch(() => null);
+  if (s && !s.exists()) document.getElementById("app").firstElementChild.insertAdjacentHTML("afterend", `<div id="firstSetup" style="max-width:720px;margin:14px auto 0;padding:0 16px"><a class="note warn" href="setup.html" style="display:block;text-decoration:none"><b>ระบบยังไม่ได้ตั้งค่า</b> · ผู้ดูแลระบบกดที่นี่เพื่อสร้างบัญชีแรกและตั้งค่าระบบ →</a></div>`);
+});
 </script>
 </body>
 </html>

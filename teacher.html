@@ -19,7 +19,7 @@ transitionOnce("teacher", { tone: "purple", ico: "teacher", title: "ครู", 
 sessionStorage.removeItem("tx");
 const me = await requireTeacher();
 const m = (ico, title, sub, href, soon) => `<a class="menu ${soon ? "soon" : "mi"}" href="${href}"${soon ? ' aria-disabled="true" tabindex="-1"' : ""}><span class="ico">${icon(ico, 30, "#fff")}</span><span class="mt"><b>${title}</b><span>${soon ? "เปิดใช้เร็ว ๆ นี้" : sub}</span></span><span class="go">›</span></a>`;
-document.getElementById("app").innerHTML = cHeader("สำหรับครู", `สวัสดี ${me.name}`) + `
+document.getElementById("app").innerHTML = cHeader("สำหรับครู", `สวัสดี ${me.name}`, { back: "home.html", home: "home.html" }) + `
 <div class="wrap wide cols2" style="padding-top:18px">
   <section class="card" id="tasks" style="grid-column:1 / -1;gap:8px"><h2>งานของฉันสัปดาห์นี้</h2><p class="loading"><span class="spin"></span></p></section>
   ${m("docpen", "บันทึกพฤติกรรม", "บันทึกข้อความ / การส่งต่อภายใน", "behavior-form.html")}

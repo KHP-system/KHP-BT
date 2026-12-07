@@ -13,7 +13,7 @@
 <script type="module">
 import { cHeader, icon, transitionOnce } from "./assets/js/core.js";
 transitionOnce("student", { tone: "gold", ico: "backpack", title: "นักเรียน", sub: "ขอใบรับรองความประพฤติ · ติดตามคำร้อง", en: "STUDENT" });
-document.getElementById("app").innerHTML = cHeader("สำหรับนักเรียน") + `
+document.getElementById("app").innerHTML = cHeader("สำหรับนักเรียน", "", { back: "home.html", home: "home.html" }) + `
 <div class="wrap wide cols2" style="padding-top:20px">
   <a class="menu mi" href="request.html"><span class="ico">${icon("scroll", 30, "#fff")}</span><span class="mt"><b>ขอใบรับรองความประพฤติ</b><span>กรอกคำร้องออนไลน์</span></span><span class="go">›</span></a>
   <a class="menu mi" href="track.html"><span class="ico">${icon("search", 30, "#fff")}</span><span class="mt"><b>ติดตามคำร้อง</b><span>พิมพ์ชื่อตัวเอง ดูสถานะ</span></span><span class="go">›</span></a>
