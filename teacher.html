@@ -28,8 +28,9 @@ document.getElementById("app").innerHTML = cHeader("สำหรับครู"
   ${m("house", "บันทึกโฮมรูม", "ครูที่ปรึกษา", "hr-form.html")}
   ${m("doccheck", "ตรวจทรงผม", "สัปดาห์แรกของเดือน", "hc-check.html")}
   ${m("phone", "ขออนุญาตนำโทรศัพท์มาโรงเรียน", "ครูที่ปรึกษา / ครูผู้ดูแลกิจกรรม", "ph-form.html")}
+  ${m("wrench", "แจ้งซ่อม", "ห้องเรียน · อาคาร · จุดต่าง ๆ ในโรงเรียน", "repair-form.html")}
   ${m("group", "รายชื่อนักเรียนห้องฉัน", "เพิ่ม / ย้ายออก", "hc-roster.html")}
-  ${me.role === "admin" ? `<a class="menu dark mi" href="cert-queue.html"><span class="ico">${icon("lock", 30, "#fff", 1.9)}</span><span class="mt"><b>งานครูระบบดูแล (หลังบ้าน)</b><span>ใบรับรอง · สรุปพฤติกรรม · โฮมรูม · ทรงผม · โทรศัพท์ · ⚙ ตั้งค่า</span></span><span class="go" style="color:#fff;opacity:.6">›</span></a>` : ""}
+  ${me.role === "admin" ? `<a class="menu dark mi" href="cert-queue.html"><span class="ico">${icon("lock", 30, "#fff", 1.9)}</span><span class="mt"><b>งานครูระบบดูแล (หลังบ้าน)</b><span>ใบรับรอง · สรุปพฤติกรรม · โฮมรูม · ทรงผม · โทรศัพท์ · แจ้งซ่อม · ⚙ ตั้งค่า</span></span><span class="go" style="color:#fff;opacity:.6">›</span></a>` : ""}
   <span class="foot">เข้าสู่ระบบในชื่อ ${esc(me.username)} · <a href="#" id="out">ออกจากระบบ</a></span>
 </div>`;
 document.getElementById("out").onclick = e => { e.preventDefault(); logout(); };

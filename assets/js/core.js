@@ -71,6 +71,7 @@ const P = {
   scroll: '<path d="M7 20.5h10a2 2 0 0 0 2-2V5"/><path d="M19 5a2 2 0 0 1 2-2h0a1.5 1.5 0 0 1 0 3h-2"/><path d="M19 3H8a2 2 0 0 0-2 2v12.5"/><path d="M3 18.5a2 2 0 0 0 4 0v-1H3Z"/><path d="M10 8h6M10 11.5h6M10 15h4"/>',
   search: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.3 15.3 21 21"/>',
   docpen: '<path d="M13 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h4"/><path d="M13 3l5 5v3M13 3v5h5"/><path d="M8.5 12h5M8.5 15.5h3"/><path d="M19.6 13.9l1.5 1.5-5.6 5.6H14v-1.5Z"/>',
+  wrench: '<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/>',
   house: '<path d="M3 11.5 12 3.5l9 8"/><path d="M5.5 9.5V20a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1V9.5"/><path d="M10 21v-5.5a2 2 0 0 1 4 0V21"/>',
   doccheck: '<path d="M13 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h5"/><path d="M13 3l5 5v4.5M13 3v5h5"/><path d="M8.5 12h5M8.5 15.5h3"/><path d="M14.5 18.5l2.2 2.2 4.3-4.4"/>',
   phone: '<rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M10.5 18.5h3M10.8 5h2.4"/>',
@@ -102,6 +103,7 @@ export function boHeader(active, sub = "สำหรับครูงานร�
     ["homeroom", "โฮมรูม", "hr-progress.html"],
     ["haircut", "ตรวจทรงผม", "hc-summary.html"],
     ["phone", "ขออนุญาตใช้โทรศัพท์", "ph-list.html"],
+    ["repair", "แจ้งซ่อม", "repair-list.html"],
   ];
   const nav = items.map(([k, l, h, soon]) => `<a href="${soon ? "#" : url(h)}"${k === active ? ' aria-current="page"' : ""}${soon ? ' class="soon" title="เร็ว ๆ นี้" aria-disabled="true"' : ""}>${l}</a>`).join("") +
     `<a class="set" href="${url("settings-accounts.html")}"${active === "settings" ? ' aria-current="page"' : ""}>${icon("gear", 17)}ตั้งค่า</a>`;
@@ -211,7 +213,7 @@ export const DEFAULT_SIGNERS = {
 
 /** ส่วนหัวของหน้า ⚙ ตั้งค่า (หัวข้อ + แท็บหมวด) */
 export function settingsTop(active, sub = "") {
-  const tabs = [["accounts", "ครู", "settings-accounts.html"], ["students", "นักเรียน", "settings-students.html"], ["signers", "ผู้ลงนาม", "settings-signers.html"], ["promote", "เลื่อนชั้น", "settings-promote.html"]];
+  const tabs = [["accounts", "ครู", "settings-accounts.html"], ["students", "นักเรียน", "settings-students.html"], ["signers", "ผู้ลงนาม", "settings-signers.html"], ["promote", "เลื่อนชั้น", "settings-promote.html"], ["line", "แจ้งเตือนไลน์", "settings-line.html"]];
   return `<div style="display:flex;flex-direction:column;gap:2px"><h1>⚙ ตั้งค่า</h1><span class="muted">ตั้งครั้งเดียว ใช้ร่วมกันทุกระบบ (บันทึกพฤติกรรม · ใบรับรอง · โฮมรูม · ตรวจทรงผม · โทรศัพท์) · เฉพาะครูระบบดูแล</span></div>
   <nav class="tabs" aria-label="หมวดการตั้งค่า">${tabs.map(([k, l, h, soon]) => `<a href="${h}"${k === active ? ' aria-current="page"' : ""}${soon ? ' class="soon" title="เฟสถัดไป"' : ""}>${l}${soon ? " (เร็ว ๆ นี้)" : ""}</a>`).join("")}</nav>${sub}`;
 }
@@ -256,3 +258,20 @@ export const addDays = (iso, n) => { const d = new Date(iso + "T00:00:00"); d.se
 
 /** แท็บย่อยในหมวดครู */
 export const teacherSubTabs = active => `<div class="row" style="gap:6px"><a class="btn sm ${active === "accounts" ? "pri" : ""}" href="settings-accounts.html">รายชื่อครู & บัญชีเข้าระบบ</a><a class="btn sm ${active === "advisors" ? "pri" : ""}" href="settings-advisors.html">ครูที่ปรึกษาแต่ละห้อง</a></div>`;
+
+/** แจ้งซ่อม */
+export const REPAIR_CATS = ["ไฟฟ้า / หลอดไฟ / ปลั๊ก", "พัดลม / แอร์", "ประปา / ห้องน้ำ", "โต๊ะ / เก้าอี้", "ประตู / หน้าต่าง / กุญแจ", "คอมพิวเตอร์ / โปรเจกเตอร์ / ทีวี", "อาคาร / หลังคา / ฝ้า / พื้น", "อื่น ๆ"];
+export const REPAIR_ST = { wait: ["รอรับเรื่อง", "#fbf3dc", "#7a5a00"], doing: ["กำลังซ่อม", "#e8f0fe", "#1a56c4"], out: ["ส่งซ่อมภายนอก / รออะไหล่", "#f3eefb", "#5f3bc4"], done: ["ซ่อมเสร็จ", "#e6f4ec", "#167a4a"], cancel: ["ยกเลิก", "#f1f1f3", "#6b6478"] };
+export const PLACES = ["ห้องน้ำนักเรียนชาย", "ห้องน้ำนักเรียนหญิง", "ห้องน้ำครู", "โรงอาหาร", "ห้องสมุด", "ห้องพยาบาล", "ห้องประชุม", "ห้องปฏิบัติการวิทยาศาสตร์", "ห้องคอมพิวเตอร์", "ห้องพักครู", "สนาม / ลานกิจกรรม", "โรงจอดรถ", "ทางเดิน / บันได"];
+/** ย่อรูปเป็น JPEG dataURL ไม่เกิน maxBytes */
+export async function shrinkImage(file, maxSide = 1280, maxBytes = 260000) {
+  const img = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = URL.createObjectURL(file); });
+  let side = maxSide, q = .72, out = "";
+  for (let k = 0; k < 8; k++) {
+    const sc = Math.min(1, side / Math.max(img.naturalWidth, img.naturalHeight)), c = document.createElement("canvas");
+    c.width = Math.round(img.naturalWidth * sc); c.height = Math.round(img.naturalHeight * sc);
+    c.getContext("2d").drawImage(img, 0, 0, c.width, c.height); out = c.toDataURL("image/jpeg", q);
+    if (out.length <= maxBytes) break; q = Math.max(.45, q - .08); if (q <= .5) side = Math.round(side * .8);
+  }
+  URL.revokeObjectURL(img.src); return out;
+}

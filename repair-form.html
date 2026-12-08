@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="color-scheme" content="only light">
+<meta name="supported-color-schemes" content="light">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#4b2aa6">
+<title>แจ้งซ่อม</title>
+<link rel="icon" href="assets/img/logo.png">
+<link rel="stylesheet" href="assets/css/app.css">
+</head>
+<body>
+<div class="page" id="app"><p class="loading"><span class="spin"></span></p></div>
+<script type="module">
+import { db, mHeader, requireTeacher, toast, errMsg, esc, thDate, thTime, toDate, yearConfig, REPAIR_CATS, REPAIR_ST, PLACES, shrinkImage, $, $$ } from "./assets/js/core.js";
+import { collection, doc, getDoc, getDocs, query, where, runTransaction, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+const me = await requireTeacher();
+const cfg = await yearConfig();
+let cat = "", kind = "room", lv = 1, rm = 1, urgent = false, photos = [];
+const app = document.getElementById("app");
+app.innerHTML = mHeader("แจ้งซ่อม", "ห้องเรียน · อาคาร · จุดต่าง ๆ ในโรงเรียน", { back: "teacher.html" }) + `
+<form class="wrap" id="f" novalidate style="max-width:720px"><div id="sent"></div>
+  <section class="card"><h2>1. ซ่อมอะไร</h2><div class="chips" id="cats">${REPAIR_CATS.map(c => `<button type="button" class="chip" data-c="${esc(c)}">${esc(c)}</button>`).join("")}</div></section>
+  <section class="card"><h2>2. ที่ไหน</h2>
+    <div class="chips"><button type="button" class="chip solid kd" data-k="room" aria-pressed="true">ห้องเรียน</button><button type="button" class="chip solid kd" data-k="place" aria-pressed="false">สถานที่อื่น</button></div>
+    <div id="where"></div>
+    <label class="f">ตำแหน่งเพิ่มเติม (ถ้ามี)<input class="in" id="fSpot" placeholder="เช่น อาคาร 2 ชั้น 3 · หลังห้อง ฝั่งหน้าต่าง"></label></section>
+  <section class="card"><h2>3. อาการ / รายละเอียด</h2>
+    <textarea class="in" id="fDetail" rows="4" placeholder="เช่น หลอดไฟดับ 2 ดวง · พัดลมเพดานไม่หมุน · ก๊อกน้ำรั่ว"></textarea>
+    <label class="chk"><input type="checkbox" id="fUrgent"><span><b>ด่วน</b> · อันตราย หรือใช้ห้องเรียนไม่ได้ (เช่น ไฟรั่ว น้ำท่วม)</span></label></section>
+  <section class="card"><h2>4. รูปจุดที่เสีย (ไม่เกิน 3 รูป)</h2>
+    <div class="row" id="thumbs" style="gap:10px"></div>
+    <label class="btn" id="addPh" style="align-self:flex-start">📷 ถ่ายรูป / เลือกรูป<input type="file" id="fPh" accept="image/*" multiple hidden></label>
+    <span class="muted small">ระบบย่อรูปให้อัตโนมัติ</span></section>
+  <button class="btn pri big" id="go" type="submit">ส่งแจ้งซ่อม</button>
+  <section class="card"><h2>รายการที่ฉันแจ้ง</h2><div id="mine"><p class="loading"><span class="spin"></span></p></div></section>
+</form>`;
+function drawWhere() {
+  $$(".kd").forEach(b => b.setAttribute("aria-pressed", b.dataset.k === kind));
+  if (kind === "room") {
+    if (rm > (cfg.rooms[lv] || 1)) rm = 1;
+    $("#where").innerHTML = `<span class="muted small">ชั้น</span><div class="chips">${[1, 2, 3, 4, 5, 6].map(l => `<button type="button" class="chip lv" aria-pressed="${l === lv}" data-l="${l}">ม.${l}</button>`).join("")}</div>
+      <span class="muted small">ห้อง</span><div class="chips">${Array.from({ length: cfg.rooms[lv] || 0 }, (_, i) => `<button type="button" class="chip rm" aria-pressed="${i + 1 === rm}" data-r="${i + 1}">${lv}/${i + 1}</button>`).join("")}</div>`;
+    $$(".lv").forEach(b => b.onclick = () => { lv = +b.dataset.l; drawWhere(); });
+    $$(".rm").forEach(b => b.onclick = () => { rm = +b.dataset.r; drawWhere(); });
+  } else {
+    $("#where").innerHTML = `<label class="f">สถานที่<input class="in" id="fPlace" list="pl" placeholder="พิมพ์หรือเลือก เช่น ห้องน้ำนักเรียนหญิง"></label><datalist id="pl">${PLACES.map(p => `<option value="${esc(p)}">`).join("")}</datalist>`;
+  }
+}
+$$(".kd").forEach(b => b.onclick = () => { kind = b.dataset.k; drawWhere(); });
+$$("#cats .chip").forEach(b => b.onclick = () => { cat = b.dataset.c; $$("#cats .chip").forEach(x => x.setAttribute("aria-pressed", x === b)); });
+function drawThumbs() {
+  $("#thumbs").innerHTML = photos.map((p, i) => `<div style="position:relative"><img src="${p}" alt="รูปที่ ${i + 1}" style="width:96px;height:96px;object-fit:cover;border-radius:12px;border:1px solid #e2dcea"><button type="button" class="btn sm dp" data-i="${i}" aria-label="ลบรูป" style="position:absolute;top:-8px;right:-8px;width:30px;height:30px;padding:0;border-radius:50%">✕</button></div>`).join("");
+  $$(".dp").forEach(b => b.onclick = () => { photos.splice(+b.dataset.i, 1); drawThumbs(); });
+  $("#addPh").style.display = photos.length >= 3 ? "none" : "";
+}
+$("#fPh").onchange = async e => {
+  const fs = [...e.target.files].slice(0, 3 - photos.length); e.target.value = "";
+  for (const f of fs) { try { photos.push(await shrinkImage(f)); } catch { toast("อ่านรูปไม่ได้", true); } }
+  drawThumbs();
+};
+async function loadMine() {
+  const s = await getDocs(query(collection(db, "repairs"), where("createdUid", "==", me.uid))).catch(() => null);
+  const A = (s?.docs || []).map(d => ({ id: d.id, ...d.data() })).sort((a, b) => (toDate(b.createdAt) || 0) - (toDate(a.createdAt) || 0)).slice(0, 20);
+  $("#mine").innerHTML = A.length ? A.map(r => { const [l, bg, fg] = REPAIR_ST[r.status] || REPAIR_ST.wait, h = (r.history || []).at(-1);
+    return `<div style="border-top:1px solid #f0ecf5;padding:10px 0;display:flex;flex-direction:column;gap:3px">
+      <div class="row" style="flex-wrap:nowrap"><b class="grow">${esc(r.no)} · ${esc(r.place)}</b><span class="st" style="background:${bg};color:${fg};white-space:normal">${l}</span></div>
+      <span>${esc(r.cat)} · ${esc(r.detail)}</span><span class="muted small">แจ้ง ${thDate(r.createdAt)} ${thTime(r.createdAt)}${h && h.note ? ` · ล่าสุด: ${esc(h.note)}` : ""}</span></div>`; }).join("") : '<p class="muted">ยังไม่เคยแจ้ง</p>';
+}
+$("#f").onsubmit = async e => {
+  e.preventDefault();
+  const place = kind === "room" ? `ห้อง ม.${lv}/${rm}` : ($("#fPlace")?.value || "").trim(), spot = $("#fSpot").value.trim(), detail = $("#fDetail").value.trim(); urgent = $("#fUrgent").checked;
+  if (!cat) return toast("เลือกประเภทงานซ่อม", true); if (!place) return toast("ระบุสถานที่", true); if (!detail) return toast("พิมพ์อาการ / รายละเอียด", true);
+  $("#go").disabled = true;
+  try {
+    const y = new Date().getFullYear() + 543, cref = doc(db, "counters", `repair-${y}`), ref = doc(collection(db, "repairs"));
+    const no = await runTransaction(db, async tx => {
+      const c = await tx.get(cref), n = (c.exists() ? c.data().n : 0) + 1;
+      tx.set(cref, { n });
+      const no = `R${String(y).slice(2)}-${String(n).padStart(4, "0")}`;
+      tx.set(ref, { no, cat, kind, place, spot, detail, urgent, photos: photos.length, status: "wait", createdUid: me.uid, createdBy: me.name, createdAt: serverTimestamp(), history: [{ st: "wait", note: "", by: me.name, at: Date.now() }] });
+      if (photos.length) tx.set(doc(db, "repairPhotos", ref.id), { createdUid: me.uid, photos });
+      return no;
+    });
+    const sentLine = await notify({ no, cat, place: place + (spot ? ` (${spot})` : ""), detail, urgent, by: me.name, photos: photos.length, id: ref.id });
+    $("#sent").innerHTML = `<div class="note ok"><b>ส่งแจ้งซ่อมแล้ว · เลขที่ ${no}</b><br>${sentLine ? "ส่งแจ้งเตือนทางไลน์ให้ผู้รับผิดชอบแล้ว · " : ""}ติดตามสถานะได้ที่ “รายการที่ฉันแจ้ง” ด้านล่าง</div>`;
+    cat = ""; photos = []; $$("#cats .chip").forEach(x => x.setAttribute("aria-pressed", false)); $("#fDetail").value = ""; $("#fSpot").value = ""; $("#fUrgent").checked = false; drawThumbs(); drawWhere();
+    window.scrollTo({ top: 0, behavior: "smooth" }); toast("ส่งแล้ว"); loadMine();
+  } catch (x) { console.error(x); toast(errMsg(x), true); } finally { $("#go").disabled = false; }
+};
+async function notify(r) {
+  try {
+    const s = await getDoc(doc(db, "settings", "line")); const L = s.exists() ? s.data() : null; if (!L?.url) return false;
+    const link = new URL("repair-list.html?id=" + r.id, location.href).href;
+    const text = `🔧 แจ้งซ่อมใหม่ ${r.no}${r.urgent ? " ⚠️ ด่วน" : ""}\n📍 ${r.place}\n🗂 ${r.cat}\n📝 ${r.detail}\n👤 ${r.by}${r.photos ? `\n📷 แนบรูป ${r.photos} รูป` : ""}\n\nดูรายละเอียด / อัปเดตสถานะ:\n${link}`;
+    await fetch(L.url, { method: "POST", mode: "no-cors", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify({ key: L.key, text }) }); return true;
+  } catch (x) { console.warn("notify", x); return false; }
+}
+drawWhere(); drawThumbs(); loadMine();
+</script>
+</body>
+</html>

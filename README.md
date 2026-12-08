@@ -48,3 +48,8 @@
 
 ## ข้อมูลเก่า
 ข้อมูลบันทึกพฤติกรรมจากระบบเดิม (Firebase student-form-b5a81) ยังไม่ได้ย้ายมา — นำเข้าภายหลังได้
+
+## แจ้งซ่อม + แจ้งเตือนไลน์
+- ครู: `repair-form.html` (แจ้งซ่อม แนบรูปได้ 3 รูป ดูสถานะงานที่ตัวเองแจ้ง)
+- ครูระบบดูแล: `repair-list.html` (รับเรื่อง อัปเดตสถานะ ส่งออก Excel)
+- ตั้งค่าไลน์: ⚙ ตั้งค่า › แจ้งเตือนไลน์ (`settings-line.html`) ใช้ LINE Official Account + Google Apps Script (`assets/gas/khp-line-notify.gs`)

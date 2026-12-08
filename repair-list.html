@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="color-scheme" content="only light">
+<meta name="supported-color-schemes" content="light">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#4b2aa6">
+<title>งานแจ้งซ่อม</title>
+<link rel="icon" href="assets/img/logo.png">
+<link rel="stylesheet" href="assets/css/app.css">
+</head>
+<body>
+<div class="page" id="app"><p class="loading"><span class="spin"></span></p></div>
+<script type="module">
+import { db, boHeader, requireTeacher, toast, errMsg, esc, thDate, thTime, toDate, qs, REPAIR_CATS, REPAIR_ST, $, $$ } from "./assets/js/core.js";
+import { excelReport } from "./assets/js/docs.js";
+import { collection, doc, getDoc, getDocs, query, orderBy, limit, updateDoc, deleteDoc, arrayUnion } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+const me = await requireTeacher({ admin: true });
+let A = [], stF = "open", catF = "", q = "", sel = qs("id") || null;
+const app = document.getElementById("app");
+app.innerHTML = boHeader("repair", "สำหรับครูงานระบบ · แจ้งซ่อม") + `<main class="bo">
+  <div class="row"><h1 class="grow">งานแจ้งซ่อม</h1><a class="btn sm" href="repair-form.html">+ แจ้งซ่อม</a><a class="btn sm" href="settings-line.html">⚙ แจ้งเตือนไลน์</a><button class="btn sm" id="xl">Excel</button></div>
+  <div class="kpis" id="kpi" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr))"></div>
+  <div class="row"><div class="chips grow" id="sts"></div><select class="in" id="cat" style="width:auto"><option value="">ทุกประเภท</option>${REPAIR_CATS.map(c => `<option>${esc(c)}</option>`).join("")}</select><input class="in" id="q" placeholder="ค้นหา สถานที่ / อาการ / เลขที่" style="max-width:260px"></div>
+  <div class="side" style="display:flex;gap:16px;align-items:flex-start"><section class="card" style="flex:1;min-width:0;padding:6px 0;gap:0" id="list"></section>
+  <aside class="card" id="aside" style="width:380px;flex:none;position:sticky;top:12px;max-height:92vh;overflow:auto"></aside></div></main>`;
+async function load() {
+  const s = await getDocs(query(collection(db, "repairs"), orderBy("createdAt", "desc"), limit(500)));
+  A = s.docs.map(d => ({ id: d.id, ...d.data() })); draw();
+}
+const pill = st => { const [l, bg, fg] = REPAIR_ST[st] || REPAIR_ST.wait; return `<span class="st" style="background:${bg};color:${fg}">${l}</span>`; };
+const isOpen = r => ["wait", "doing", "out"].includes(r.status);
+function draw() {
+  const now = new Date(), ym = d => d && d.getFullYear() * 12 + d.getMonth();
+  const cnt = st => A.filter(r => r.status === st).length;
+  $("#kpi").innerHTML = [["รอรับเรื่อง", cnt("wait"), "รายการ"], ["กำลังซ่อม", cnt("doing") + cnt("out"), "รวมส่งซ่อมภายนอก"], ["ด่วน (ยังไม่เสร็จ)", A.filter(r => r.urgent && isOpen(r)).length, "รายการ"], ["ซ่อมเสร็จเดือนนี้", A.filter(r => r.status === "done" && ym(toDate(r.doneAt)) === ym(now)).length, "รายการ"]]
+    .map(([a, b, c]) => `<div class="kpi"><span>${a}</span><b>${b}</b><small>${c}</small></div>`).join("");
+  $("#sts").innerHTML = [["open", `ยังไม่เสร็จ ${A.filter(isOpen).length}`], ...Object.entries(REPAIR_ST).map(([k, v]) => [k, `${v[0]} ${cnt(k)}`]), ["all", `ทั้งหมด ${A.length}`]].map(([k, l]) => `<button class="chip" aria-pressed="${k === stF}" data-s="${k}">${l}</button>`).join("");
+  $$("#sts .chip").forEach(b => b.onclick = () => { stF = b.dataset.s; draw(); });
+  const L = A.filter(r => (stF === "all" || (stF === "open" ? isOpen(r) : r.status === stF)) && (!catF || r.cat === catF) && (!q || `${r.no} ${r.place} ${r.spot} ${r.detail} ${r.createdBy}`.includes(q)))
+    .sort((a, b) => (isOpen(b) && b.urgent) - (isOpen(a) && a.urgent) || (toDate(b.createdAt) || 0) - (toDate(a.createdAt) || 0));
+  $("#list").innerHTML = L.map(r => `<button class="it" data-id="${r.id}" style="all:unset;cursor:pointer;display:flex;flex-direction:column;gap:3px;padding:12px 16px;border-bottom:1px solid #f0ecf5;${sel === r.id ? "background:#f6f2fc" : ""}">
+      <div class="row" style="flex-wrap:nowrap"><b class="grow">${r.urgent ? '<span style="color:var(--bad)">⚠️ ด่วน</span> · ' : ""}${esc(r.no)} · ${esc(r.place)}</b>${pill(r.status)}</div>
+      <span>${esc(r.cat)} · ${esc(r.detail)}</span><span class="muted small">${esc(r.createdBy)} · ${thDate(r.createdAt)} ${thTime(r.createdAt)}${r.photos ? ` · 📷 ${r.photos}` : ""}</span></button>`).join("") || '<p class="muted" style="padding:14px 16px">ไม่มีรายการ</p>';
+  $$(".it").forEach(b => b.onclick = () => { sel = b.dataset.id; draw(); if (innerWidth < 1100) $("#aside").scrollIntoView({ behavior: "smooth" }); });
+  aside();
+}
+async function aside() {
+  const r = A.find(x => x.id === sel), box = $("#aside");
+  if (!r) { box.innerHTML = '<p class="muted">กดรายการทางซ้าย เพื่อดูรายละเอียดและอัปเดตสถานะ</p>'; return; }
+  box.innerHTML = `<div class="row" style="flex-wrap:nowrap"><b style="font-size:20px" class="grow">${esc(r.no)}</b>${pill(r.status)}</div>
+    ${r.urgent ? '<div class="note bad" style="padding:6px 10px">⚠️ ด่วน</div>' : ""}
+    <div><span class="muted small">สถานที่</span><br><b>${esc(r.place)}</b>${r.spot ? `<br>${esc(r.spot)}` : ""}</div>
+    <div><span class="muted small">ประเภท · อาการ</span><br>${esc(r.cat)}<br>${esc(r.detail)}</div>
+    <div class="muted small">แจ้งโดย ${esc(r.createdBy)} · ${thDate(r.createdAt)} ${thTime(r.createdAt)}</div>
+    <div id="ph" class="row" style="gap:8px">${r.photos ? '<span class="loading"><span class="spin"></span></span>' : ""}</div>
+    <section style="display:flex;flex-direction:column;gap:8px;border-top:1px solid #eee;padding-top:10px"><b>อัปเดตสถานะ</b>
+      <div class="chips">${Object.entries(REPAIR_ST).map(([k, v]) => `<button class="chip ns" aria-pressed="${k === r.status}" data-s="${k}">${v[0]}</button>`).join("")}</div>
+      <textarea class="in" id="note" rows="2" placeholder="บันทึก เช่น เปลี่ยนหลอดไฟแล้ว · รออะไหล่ 3 วัน"></textarea>
+      <button class="btn pri" id="sv">บันทึกสถานะ</button></section>
+    <section style="display:flex;flex-direction:column;gap:6px;border-top:1px solid #eee;padding-top:10px"><b>ประวัติ</b>
+      ${(r.history || []).slice().reverse().map(h => `<div class="small"><b>${(REPAIR_ST[h.st] || [h.st])[0]}</b> · ${esc(h.by)} · ${thDate(new Date(h.at))} ${thTime(new Date(h.at))}${h.note ? `<br>${esc(h.note)}` : ""}</div>`).join("")}</section>
+    <button class="btn sm" id="del" style="align-self:flex-start;color:var(--bad)">ลบรายการนี้</button>`;
+  let ns = r.status;
+  $$(".ns").forEach(b => b.onclick = () => { ns = b.dataset.s; $$(".ns").forEach(x => x.setAttribute("aria-pressed", x === b)); });
+  $("#sv").onclick = async () => {
+    const note = $("#note").value.trim(); if (ns === r.status && !note) return toast("เลือกสถานะใหม่ หรือพิมพ์บันทึก", true);
+    const h = { st: ns, note, by: me.name, at: Date.now() }, upd = { status: ns, history: arrayUnion(h), updatedAt: new Date() };
+    if (ns === "done") upd.doneAt = new Date();
+    try { await updateDoc(doc(db, "repairs", r.id), upd); r.status = ns; r.history = [...(r.history || []), h]; if (ns === "done") r.doneAt = new Date(); toast("บันทึกแล้ว"); draw(); } catch (x) { toast(errMsg(x), true); }
+  };
+  $("#del").onclick = async () => { if (!confirm(`ลบงานแจ้งซ่อม ${r.no}? ลบแล้วกู้คืนไม่ได้`)) return; try { await deleteDoc(doc(db, "repairs", r.id)); if (r.photos) await deleteDoc(doc(db, "repairPhotos", r.id)).catch(() => {}); A = A.filter(x => x !== r); sel = null; draw(); toast("ลบแล้ว"); } catch (x) { toast(errMsg(x), true); } };
+  if (r.photos) {
+    const p = await getDoc(doc(db, "repairPhotos", r.id)).catch(() => null), ps = p?.data()?.photos || [];
+    if (sel === r.id) $("#ph").innerHTML = ps.map((u, i) => `<a href="${u}" target="_blank" rel="noopener" title="เปิดรูปเต็ม"><img src="${u}" alt="รูปที่ ${i + 1}" style="width:104px;height:104px;object-fit:cover;border-radius:12px;border:1px solid #e2dcea"></a>`).join("") || '<span class="muted small">ไม่พบรูป</span>';
+  }
+}
+$("#cat").onchange = e => { catF = e.target.value; draw(); };
+$("#q").oninput = e => { q = e.target.value.trim(); draw(); };
+$("#xl").onclick = () => excelReport({ title: "รายการแจ้งซ่อม", lines: [`โรงเรียนคลองหาดพิทยาคม · ข้อมูล ณ ${thDate(new Date())}`], header: ["เลขที่", "วันที่แจ้ง", "สถานที่", "ประเภท", "อาการ", "ด่วน", "ผู้แจ้ง", "สถานะ", "บันทึกล่าสุด", "วันที่เสร็จ"],
+  rows: A.map(r => [r.no, thDate(r.createdAt), r.place + (r.spot ? ` (${r.spot})` : ""), r.cat, r.detail, r.urgent ? "ด่วน" : "", r.createdBy, (REPAIR_ST[r.status] || [""])[0], (r.history || []).filter(h => h.note).at(-1)?.note || "", r.doneAt ? thDate(r.doneAt) : ""]),
+  widths: [11, 13, 24, 20, 34, 7, 24, 14, 28, 13], filename: `แจ้งซ่อม-${thDate(new Date()).replace(/\s/g, "")}.xlsx`, sheet: "แจ้งซ่อม", landscape: true });
+load().catch(x => toast(errMsg(x), true));
+</script>
+</body>
+</html>
