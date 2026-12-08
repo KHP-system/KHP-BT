@@ -13,7 +13,7 @@
 <body>
 <div class="page" id="app"><p class="loading"><span class="spin"></span></p></div>
 <script type="module">
-import { db, boHeader, settingsTop, requireTeacher, toast, errMsg, esc, loadXLSX, icon, ROOMS, roomId, fullName, PREFIXES, thDate, toDate, yearConfig, $, $$ } from "./assets/js/core.js";
+import { db, boHeader, settingsTop, requireTeacher, toast, errMsg, esc, loadXLSX, icon, ROOMS, roomId, fullName, PREFIXES, thDate, toDate, yearConfig, stuKey, $, $$ } from "./assets/js/core.js";
 import { collection, getDocs, doc, setDoc, writeBatch, addDoc, query, orderBy, limit, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 const me = await requireTeacher({ admin: true });
 const cfg = await yearConfig();
@@ -26,6 +26,7 @@ app.innerHTML = boHeader("settings", "สำหรับครูงานระ
     <span class="muted small">ทั้งโรงเรียนหรือบางชั้นก็ได้ · หัวคอลัมน์ที่อ่านได้: <b>เลขประจำตัว · คำนำหน้า · ชื่อ · นามสกุล · ชั้น · ห้อง · เลขที่</b> (ชั้น/ห้องเขียนรวมเป็น “ม.2/5” ก็ได้) · <b>ห้องที่อยู่ในไฟล์จะถูกแทนที่ทั้งห้อง</b> ห้องอื่นไม่เปลี่ยน</span>
     <div id="prev"></div>
   </section>
+  <div id="dup"></div>
   <div class="row"><input class="in" id="q" placeholder="ค้นชื่อ / เลขประจำตัว ทั้งโรงเรียน" style="max-width:360px"><span class="muted small" id="qn"></span></div>
   <div class="chips" id="lv"></div><div class="chips" id="rm"></div>
   <div class="side" style="display:flex;gap:16px;align-items:flex-start">
@@ -54,8 +55,9 @@ async function loadLog() {
 const log = (room, text) => addDoc(collection(db, "rosterLog"), { at: serverTimestamp(), by: me.name, room, text }).catch(() => {});
 const studentsOf = (l, r) => (R[roomId(l, r)]?.students || []);
 function draw() {
-  const all = Object.values(R).flatMap(r => r.students.map(s => ({ ...s, level: r.level })));
+  const seen = new Set(), all = Object.values(R).flatMap(r => r.students.map(s => ({ ...s, level: r.level }))).filter(s => { const k = stuKey(s); if (seen.has(k)) return false; seen.add(k); return true; });
   const lo = all.filter(s => s.level <= 3).length;
+  drawDup();
   const last = Object.values(R).map(r => toDate(r.updatedAt)).filter(Boolean).sort((a, b) => b - a)[0];
   $("#kpi").innerHTML = [["นักเรียนทั้งหมด", all.length, `${Object.keys(R).length} ห้อง`], ["ม.ต้น", lo, "ม.1–ม.3"], ["ม.ปลาย", all.length - lo, "ม.4–ม.6"], ["อัปเดตล่าสุด", last ? thDate(last) : "–", ""]]
     .map(([l, v, s]) => `<div class="kpi"><span>${l}</span><b style="${String(v).length > 6 ? "font-size:22px" : ""}">${v}</b><small>${s}</small></div>`).join("");
@@ -64,6 +66,30 @@ function draw() {
   $$("#lv .chip").forEach(b => b.onclick = () => { lv = +b.dataset.l; rm = 1; $("#q").value = ""; draw(); });
   $$("#rm .chip").forEach(b => b.onclick = () => { rm = +b.dataset.r; $("#q").value = ""; draw(); });
   table();
+}
+function dupGroups() {
+  const g = {};
+  for (const [id, r] of Object.entries(R)) r.students.forEach((s, i) => (g[stuKey(s)] ||= []).push({ id, r, s, i }));
+  return Object.values(g).filter(a => a.length > 1);
+}
+function drawDup() {
+  const G = dupGroups(), box = $("#dup");
+  if (!G.length) { box.innerHTML = ""; return; }
+  const extra = G.reduce((n, a) => n + a.length - 1, 0);
+  box.innerHTML = `<div class="note warn" style="display:flex;flex-direction:column;gap:8px"><b>พบนักเรียนซ้ำ ${G.length} คน (เกิน ${extra} รายการ) · ตัวเลขด้านบนนับคนซ้ำเพียงครั้งเดียวแล้ว</b>
+    <span class="small" style="max-height:140px;overflow:auto">${G.slice(0, 60).map(a => `${esc(a[0].s.sid || "-")} ${esc(fullName(a[0].s))}: ${a.map(x => "ม." + x.r.level + "/" + x.r.room).join(", ")}`).join("<br>")}${G.length > 60 ? "<br>…" : ""}</span>
+    <span class="small">กดลบรายการซ้ำ ระบบเก็บไว้ในห้องที่อัปเดตล่าสุด 1 รายการ ลบที่เหลือ</span>
+    <div class="row"><button class="btn pri" id="dedup">ลบรายการซ้ำ</button></div></div>`;
+  $("#dedup").onclick = async () => {
+    if (!confirm(`ลบรายการซ้ำ ${extra} รายการ?`)) return;
+    const t = r => toDate(r.updatedAt)?.getTime?.() || 0, drop = {};
+    for (const a of G) { const keep = [...a].sort((x, y) => t(y.r) - t(x.r) || x.i - y.i)[0]; a.filter(x => x !== keep).forEach(x => (drop[x.id] ||= new Set()).add(x.i)); }
+    try {
+      const b = writeBatch(db);
+      for (const [id, set] of Object.entries(drop)) { const r = R[id]; const st = r.students.filter((_, i) => !set.has(i)); b.update(doc(db, "rosters", id), { students: st, updatedAt: serverTimestamp() }); r.students = st; r.updatedAt = new Date(); }
+      await b.commit(); await log("หลายห้อง", `ลบรายชื่อนักเรียนซ้ำ ${extra} รายการ`); toast(`ลบรายการซ้ำแล้ว ${extra} รายการ`); draw(); loadLog();
+    } catch (x) { toast(errMsg(x), true); }
+  };
 }
 function table() {
   const q = $("#q").value.trim();
@@ -108,6 +134,8 @@ function panel(kind, l, r, i) {
       if (kind === "add" || kind === "edit") {
         if (!v.first || !v.last || !/^\d{3,8}$/.test(v.sid)) return toast("กรอกเลขประจำตัว ชื่อ และนามสกุลให้ครบ", true);
         const st = { sid: v.sid, prefix: v.prefix, first: v.first, last: v.last, no: +v.no || null };
+        const hit = Object.values(R).flatMap(r => r.students.map((x, j) => ({ x, j, r }))).find(o => stuKey(o.x) === stuKey(st) && !(kind !== "add" && o.r.level === l && o.r.room === r && o.j === i));
+        if (hit) return toast(`เลขประจำตัวนี้มีอยู่แล้ว: ${fullName(hit.x)} ม.${hit.r.level}/${hit.r.room} (ใช้ “ย้ายห้อง” แทน)`, true);
         const L = kind === "add" ? lv : l, Rm = kind === "add" ? rm : r;
         const list = [...studentsOf(L, Rm)];
         if (kind === "add") list.push(st); else list[i] = st;
@@ -172,10 +200,19 @@ $("#xl").onchange = async e => {
     const keys = Object.keys(out).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
     if (!keys.length) return toast("อ่านรายชื่อไม่ได้ ตรวจหัวคอลัมน์อีกครั้ง", true);
     keys.forEach(k => out[k].students.forEach((s, i) => s.no ||= i + 1));
+    // ซ้ำในไฟล์เดียวกัน: เก็บรายการหลังสุด
+    const last = {}; keys.forEach(k => out[k].students.forEach(s => last[stuKey(s)] = k));
+    let dupIn = 0; keys.forEach(k => { const seen = new Set(); out[k].students = out[k].students.filter(s => { const key = stuKey(s); if (last[key] !== k || seen.has(key)) { dupIn++; return false; } seen.add(key); return true; }); });
+    // อยู่ห้องอื่นที่ไม่ได้อัปรอบนี้: ลบออกจากห้องเดิม (ย้ายห้อง)
+    const inFile = new Set(Object.keys(last)), moves = {};
+    for (const [id, r] of Object.entries(R)) if (!out[id]) { const st = r.students.filter(s => !inFile.has(stuKey(s))); if (st.length !== r.students.length) moves[id] = st; }
+    const moved = Object.entries(moves).reduce((n, [id, st]) => n + R[id].students.length - st.length, 0);
     const total = keys.reduce((t, k) => t + out[k].students.length, 0);
     $("#prev").innerHTML = `<div class="note info" style="display:flex;flex-direction:column;gap:8px"><b>ตรวจก่อนบันทึก: ${total} คน ${keys.length} ห้อง${bad ? ` · ข้าม ${bad} แถวที่อ่านไม่ได้` : ""}</b>
       <div class="chips">${keys.map(k => `<span class="chip" style="height:34px">ม.${out[k].level}/${out[k].room} <span class="n">${out[k].students.length}</span>${R[k] ? ` <span class="small muted">เดิม ${R[k].students.length}</span>` : ""}</span>`).join("")}</div>
       <span>ห้องในรายการนี้จะถูกแทนที่ด้วยรายชื่อจากไฟล์ทั้งหมด</span>
+      ${dupIn ? `<span class="small">ตัดชื่อที่ซ้ำกันในไฟล์ออก ${dupIn} รายการ</span>` : ""}
+      ${moved ? `<span class="small">มีนักเรียน ${moved} คนในไฟล์ที่อยู่ห้องอื่นในระบบ (${Object.keys(moves).map(k => "ม." + k.replace("-", "/")).join(", ")}) จะย้ายมาห้องตามไฟล์ ไม่ซ้ำ</span>` : ""}
       <div class="row"><button class="btn pri" id="sv">บันทึกรายชื่อ</button><button class="btn" id="cx">ยกเลิก</button></div></div>`;
     $("#cx").onclick = () => $("#prev").innerHTML = "";
     $("#sv").onclick = async () => {
@@ -183,7 +220,8 @@ $("#xl").onchange = async e => {
       try {
         const b = writeBatch(db);
         keys.forEach(k => b.set(doc(db, "rosters", k), { ...out[k], updatedAt: serverTimestamp() }));
-        await b.commit(); keys.forEach(k => R[k] = { ...out[k], updatedAt: new Date() });
+        Object.entries(moves).forEach(([id, st]) => b.update(doc(db, "rosters", id), { students: st, updatedAt: serverTimestamp() }));
+        await b.commit(); keys.forEach(k => R[k] = { ...out[k], updatedAt: new Date() }); Object.entries(moves).forEach(([id, st]) => { R[id].students = st; R[id].updatedAt = new Date(); });
         await log(keys.length > 3 ? `${keys.length} ห้อง` : keys.map(k => "ม." + k.replace("-", "/")).join(", "), `อัปโหลดรายชื่อจาก Excel ${total} คน`);
         $("#prev").innerHTML = ""; toast("บันทึกรายชื่อแล้ว"); draw(); loadLog();
       } catch (x) { toast(errMsg(x), true); $("#sv").disabled = false; }

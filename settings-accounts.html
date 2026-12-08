@@ -13,7 +13,7 @@
 <body>
 <div class="page" id="app"><p class="loading"><span class="spin"></span></p></div>
 <script type="module">
-import { db, boHeader, settingsTop, teacherSubTabs, requireTeacher, toast, errMsg, esc, loadXLSX, icon, $, $$ } from "./assets/js/core.js";
+import { db, boHeader, settingsTop, teacherSubTabs, requireTeacher, toast, errMsg, esc, loadXLSX, icon, nameKey, $, $$ } from "./assets/js/core.js";
 import { collection, getDocs, getDoc, doc, setDoc, updateDoc, deleteDoc, addDoc, writeBatch, Timestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 const me = await requireTeacher({ admin: true });
 const app = document.getElementById("app");
@@ -26,6 +26,7 @@ app.innerHTML = boHeader("settings", "สำหรับครูงานระ
     <button class="btn" id="chg">เปลี่ยนรหัส</button>
   </section>
   <div id="reset"></div>
+  <div id="dup"></div>
   <section class="card">
     <div class="row"><b style="font-size:19px;color:var(--p)" class="grow">เพิ่มรายชื่อครู</b>
       <label class="btn">${icon("upload", 18)} อัปโหลดรายชื่อครู (Excel)<input type="file" id="xl" accept=".xlsx,.xls,.csv" hidden></label></div>
@@ -45,11 +46,37 @@ async function load() {
   $("#code").textContent = reg.exists() ? reg.data().code : "—";
   draw();
 }
+const PROPER = /^(นาย|นาง|นางสาว|ว่าที่|ดร\.)/;
+function dupGroups() {
+  const g = {}; T.forEach(t => (g[nameKey(t.name)] ||= []).push(t));
+  return Object.values(g).filter(a => a.length > 1);
+}
+function drawDup() {
+  const G = dupGroups(), box = $("#dup");
+  if (!G.length) { box.innerHTML = ""; return; }
+  const extra = G.reduce((n, a) => n + a.length - 1, 0);
+  box.innerHTML = `<div class="note warn" style="display:flex;flex-direction:column;gap:8px"><b>พบชื่อครูซ้ำ ${G.length} ชื่อ (เกิน ${extra} รายการ)</b>
+    <span class="small">${G.map(a => a.map(t => esc(t.name) + (t.registered ? " ✓ลงทะเบียนแล้ว" : "")).join(" = ")).join("<br>")}</span>
+    <span class="small">กดรวมแล้ว ระบบเก็บชื่อที่ลงทะเบียนแล้ว (หรือชื่อที่มีคำนำหน้าถูกต้อง) ไว้ 1 รายการ ลบที่เหลือ · บัญชีที่ลงทะเบียนแล้วไม่ถูกลบ</span>
+    <div class="row"><button class="btn pri" id="merge">รวมชื่อซ้ำ</button></div></div>`;
+  $("#merge").onclick = async () => {
+    if (!confirm(`รวมชื่อซ้ำ ${G.length} ชื่อ ลบรายการที่เกิน ${extra} รายการ?`)) return;
+    try {
+      const b = writeBatch(db); let n = 0;
+      for (const a of G) {
+        const keep = [...a].sort((x, y) => (y.registered ? 2 : 0) + (PROPER.test(y.name) ? 1 : 0) - (x.registered ? 2 : 0) - (PROPER.test(x.name) ? 1 : 0))[0];
+        a.filter(t => t !== keep && !t.registered).forEach(t => { b.delete(doc(db, "teachers", t.id)); n++; });
+      }
+      await b.commit(); toast(`ลบชื่อซ้ำแล้ว ${n} รายการ`); load();
+    } catch (x) { toast(errMsg(x), true); }
+  };
+}
 function stOf(t) { const u = t.uid && U[t.uid]; if (!t.registered || !u) return "none"; return u.status === "active" ? "ok" : "off"; }
 function draw() {
   const B = { ok: ["ใช้งานอยู่", "#e6f4ec", "#167a4a"], none: ["ยังไม่ลงทะเบียน", "#fbf3dc", "#7a5a00"], off: ["ระงับ", "#fdecea", "#b42318"] };
   const cnt = k => T.filter(t => stOf(t) === k).length;
   $("#kpi").innerHTML = [["ครูในรายชื่อ", T.length], ["ใช้งานอยู่", cnt("ok")], ["ยังไม่ลงทะเบียน", cnt("none")], ["ระงับ", cnt("off")]].map(([l, v]) => `<div class="kpi"><span>${l}</span><b>${v}</b></div>`).join("");
+  drawDup();
   const q = $("#q").value.trim();
   const rows = T.filter(t => !q || t.name.includes(q));
   $("#tb").innerHTML = rows.map(t => {
@@ -88,8 +115,8 @@ $("#chg").onclick = async () => {
   try { await setDoc(doc(db, "secret", "reg"), { code: c.trim() }); $("#code").textContent = c.trim(); toast("เปลี่ยนรหัสลงทะเบียนแล้ว"); } catch (x) { toast(errMsg(x), true); }
 };
 async function addNames(list) {
-  const have = new Set(T.map(t => t.name.replace(/\s+/g, " ").trim()));
-  const fresh = list.filter(x => x.name && !have.has(x.name));
+  const have = new Set(T.map(t => nameKey(t.name)));
+  const fresh = list.filter(x => { const k = nameKey(x.name); if (!x.name || !k || have.has(k)) return false; have.add(k); return true; });
   for (let i = 0; i < fresh.length; i += 400) {
     const b = writeBatch(db);
     fresh.slice(i, i + 400).forEach(x => b.set(doc(collection(db, "teachers")), { name: x.name, position: x.pos || "ครู", registered: false, uid: null }));
@@ -112,7 +139,7 @@ $("#xl").onchange = async e => {
       .filter(x => x.name && !/ชื่อ|ลำดับ|^ที่$/.test(x.name) && /[ก-๙]/.test(x.name));
     if (!list.length) return toast("ไม่พบรายชื่อในไฟล์ (คอลัมน์แรกต้องเป็นชื่อ-นามสกุล)", true);
     if (!confirm(`พบ ${list.length} ชื่อในไฟล์ เพิ่มเข้ารายชื่อครู?`)) return;
-    const n = await addNames(list); toast(`เพิ่มชื่อใหม่ ${n} คน (ข้ามชื่อซ้ำ ${list.length - n})`); load();
+    const n = await addNames(list); toast(`เพิ่มชื่อใหม่ ${n} คน (ข้ามชื่อที่มีอยู่แล้ว/ซ้ำ ${list.length - n})`); load();
   } catch (x) { console.error(x); toast("อ่านไฟล์ไม่ได้: " + errMsg(x), true); }
   e.target.value = "";
 };

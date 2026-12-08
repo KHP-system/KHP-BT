@@ -242,7 +242,12 @@ export async function advisorsOf(year) {
   const s = await gd(dc(db, "advisors", String(year))).catch(() => null);
   return s?.exists() ? (s.data().rooms || {}) : {};
 }
-const normName = n => String(n || "").replace(/\s+/g, "").replace(/^(นางสาว|นาง|นาย|ว่าที่ร้อยตรีหญิง|ว่าที่ร้อยตรี|ว่าที่ ร\.ต\.|ดร\.)/, "");
+/** คีย์เทียบชื่อซ้ำ: ตัดช่องว่าง อักษรล่องหน และคำนำหน้า */
+export const nameKey = n => String(n || "").replace(/[\u200b-\u200d\ufeff]/g, "").replace(/\s+/g, "").replace(/เเ/g, "แ")
+  .replace(/^(ครู)?(ว่าที่ร้อยตรีหญิง|ว่าที่ร้อยตรี|ว่าที่ร\.ต\.(หญิง)?|นางสาว|น\.ส\.?|นส\.|นาง|นาย|เด็กชาย|เด็กหญิง|ด\.ช\.|ด\.ญ\.|ดร\.|ครู)/, "").replace(/[.\-]/g, "");
+const normName = nameKey;
+/** คีย์นักเรียน: เลขประจำตัว ถ้าไม่มีใช้ชื่อ-สกุล */
+export const stuKey = s => String(s.sid || "").replace(/\D/g, "") || "n:" + nameKey((s.first || "") + (s.last || ""));
 /** ห้องที่ครูคนนี้เป็นครูที่ปรึกษา */
 export const roomsOfTeacher = (adv, name) => Object.entries(adv).filter(([, ns]) => (ns || []).some(n => normName(n) === normName(name))).map(([k]) => k);
 /** สัปดาห์ (จันทร์) ของวันที่ */
