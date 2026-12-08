@@ -2,6 +2,8 @@
 <html lang="th">
 <head>
 <meta charset="utf-8">
+<meta name="color-scheme" content="only light">
+<meta name="supported-color-schemes" content="light">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#4b2aa6">
 <title>ขออนุญาตนำโทรศัพท์มาโรงเรียน</title>
@@ -26,8 +28,8 @@ app.innerHTML = mHeader("ขออนุญาตนำโทรศัพท์�
     <label class="f">ชื่อครูที่ปรึกษา / ครูผู้ดูแลกิจกรรม<select class="in" id="fT">${TN.map(n => `<option ${n === me.name ? "selected" : ""}>${esc(n)}</option>`).join("")}<option value="__">— ไม่พบชื่อ พิมพ์เอง —</option></select></label>
     <input class="in" id="fTx" placeholder="คำนำหน้า ชื่อ นามสกุล" value="${esc(me.name)}" ${manualT ? "" : "hidden"}>
     <label class="f">วัตถุประสงค์การใช้งาน<textarea class="in" id="fWhy" rows="3" placeholder="เช่น ค้นคว้าข้อมูลประกอบการเรียน / ทำกิจกรรมในชั้นเรียน"></textarea></label>
-    <div class="f"><span>วันที่ขออนุญาต</span><div class="in" style="display:flex;align-items:center;gap:10px;background:#f4f1f8;color:#4f4a58"><span aria-hidden="true">🔒</span><b class="grow">${dDay(TODAY)}</b><span class="st sign">วันนี้</span></div><small>ระบบใส่วันที่กดส่งให้เอง แก้ไขไม่ได้</small></div>
-    <div class="f"><span>ช่วงวันที่ขอใช้งาน</span><div class="row" style="flex-wrap:nowrap"><input class="in" type="date" id="fFrom" value="${TODAY}" min="${TODAY}"><span>ถึง</span><input class="in" type="date" id="fTo" value="${TODAY}" min="${TODAY}"></div></div></section>
+    <div class="f"><span>วันที่ขออนุญาต</span><div class="in" style="display:flex;align-items:center;gap:10px;background:#f4f1f8;color:#4f4a58"><span aria-hidden="true">🔒</span><b class="grow">${dDay(TODAY)} (วันนี้)</b></div><small>ระบบใส่วันที่กดส่งให้เอง แก้ไขไม่ได้</small></div>
+    <div class="f"><span>ช่วงวันที่ขอใช้งาน</span><div style="display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:8px;align-items:center"><input class="in" type="date" id="fFrom" value="${TODAY}" min="${TODAY}" style="min-width:0;width:100%"><span>ถึง</span><input class="in" type="date" id="fTo" value="${TODAY}" min="${TODAY}" style="min-width:0;width:100%"></div></div></section>
   <section class="card"><h2>รายชื่อนักเรียน</h2><span class="muted small">พิมพ์ 2–3 ตัวอักษร ระบบแนะนำชื่อจากรายชื่อนักเรียน พร้อมห้อง</span><div id="rows" style="display:flex;flex-direction:column;gap:8px"></div>
     <button type="button" class="btn" id="addR" style="align-self:flex-start">+ เพิ่มนักเรียน</button></section>
   <button class="btn pri big" id="go" type="submit">✉ ส่งแบบฟอร์ม</button>

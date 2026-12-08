@@ -1,3 +1,4 @@
+:root{color-scheme:only light}
 /* เอกสาร A4 (บันทึกข้อความ / สรุป) — ใช้ร่วมทุกระบบ */
 @font-face{font-family:'KHP Doc';font-weight:400;src:url(../fonts/doc-400.woff2) format('woff2')}
 @font-face{font-family:'KHP Doc';font-weight:700;src:url(../fonts/doc-700.woff2) format('woff2')}

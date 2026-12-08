@@ -1,3 +1,4 @@
+:root{color-scheme:only light}
 /* ระบบดูแลช่วยเหลือนักเรียน · โรงเรียนคลองหาดพิทยาคม — สไตล์กลาง */
 @font-face{font-family:'TH Sarabun New';font-weight:400;font-display:swap;src:url(../fonts/THSarabunNew.woff) format('woff')}
 @font-face{font-family:'TH Sarabun New';font-weight:700;font-display:swap;src:url(../fonts/THSarabunNew-Bold.woff) format('woff')}
